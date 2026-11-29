@@ -37,8 +37,8 @@ export const DrilldownTransactionItem = ({
   const { signPrefix, colorClass } = getTxAmountDisplay(tx.type, numericAmount);
 
   return (
-    <div className="px-4 py-3 flex items-center justify-between hover:bg-surface-hover transition-colors">
-      <div className="flex items-center gap-3">
+    <div className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-surface-hover transition-colors">
+      <div className="flex items-center gap-3 min-w-0 flex-1">
         <TransactionIcon
           transaction={
             {
@@ -52,8 +52,8 @@ export const DrilldownTransactionItem = ({
             } as TransactionResponse
           }
         />
-        <div className="flex flex-col gap-1">
-          <p className="text-[0.875rem] font-medium text-primary-text leading-none">
+        <div className="flex flex-col gap-1 min-w-0 flex-1">
+          <p className="text-[0.875rem] font-medium text-primary-text leading-snug wrap-break-word whitespace-pre-wrap">
             {tx.note || t("noNote")}
           </p>
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -91,7 +91,9 @@ export const DrilldownTransactionItem = ({
           </div>
         </div>
       </div>
-      <div className={`font-semibold text-right ${colorClass}`}>
+      <div
+        className={`font-semibold text-right shrink-0 whitespace-nowrap ${colorClass}`}
+      >
         {signPrefix}
         {formatCurrency(Math.abs(numericAmount))}
       </div>
