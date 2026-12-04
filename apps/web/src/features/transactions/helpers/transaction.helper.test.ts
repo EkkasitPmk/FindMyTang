@@ -17,6 +17,12 @@ import {
   sortAssetsByRecent,
   RECENT_ASSET_IDS_KEY,
   MAX_RECENT_ASSETS,
+  getRecentCategoryIds,
+  saveRecentCategoryId,
+  sortByRecent,
+  resolveRecentCategoryType,
+  RECENT_CATEGORY_IDS_KEY_PREFIX,
+  MAX_RECENT_CATEGORIES,
 } from "./transaction.helper";
 import { TransactionResponse } from "@/shared/lib/types/transaction.type";
 import { TranslationKey } from "@/shared/lib/configs/translations.config";
@@ -350,6 +356,130 @@ describe("transaction.helper", () => {
 
       expect(getRecentAssetIds()).toEqual(["asset-to", "asset-from"]);
     });
+
+    it("should save categoryId to recent categories by type when creating a transaction", () => {
+      window.localStorage.clear();
+
+      submitTransaction({
+        transactionType: "EXPENSE",
+        data: {
+          amount: 50,
+          note: "Coffee",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+          categoryId: "cat-coffee",
+        },
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: mockTranslate,
+      });
+
+      submitTransaction({
+        transactionType: "ADJUSTMENT",
+        data: {
+          amount: 100,
+          note: "Adjustment with a legacy category",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+          categoryId: "cat-legacy",
+        },
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: mockTranslate,
+      });
+
+      submitTransaction({
+        transactionType: "INCOME",
+        data: {
+          amount: 500,
+          note: "Bonus",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+          categoryId: "cat-bonus",
+        },
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: mockTranslate,
+      });
+
+      submitTransaction({
+        transactionType: "TRANSFER",
+        data: {
+          amount: 200,
+          note: "External",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+          toAssetId: "EXTERNAL",
+          categoryId: "cat-transfer-expense",
+        },
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: mockTranslate,
+      });
+
+      expect(getRecentCategoryIds("EXPENSE")).toEqual([
+        "cat-transfer-expense",
+        "cat-coffee",
+      ]);
+      expect(getRecentCategoryIds("INCOME")).toEqual(["cat-bonus"]);
+    });
+
+    it("should not save categoryId to recent categories when editing, on internal transfer, or on validation failure", () => {
+      window.localStorage.clear();
+
+      submitTransaction({
+        transactionType: "EXPENSE",
+        data: {
+          amount: 50,
+          note: "Edited",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+          categoryId: "cat-edited",
+        },
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        editId: "tx-1",
+        toast: mockToast,
+        t: mockTranslate,
+      });
+
+      submitTransaction({
+        transactionType: "TRANSFER",
+        data: {
+          amount: 100,
+          note: "Internal",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+          toAssetId: "asset-2",
+          categoryId: "cat-stripped",
+        },
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: mockTranslate,
+      });
+
+      submitTransaction({
+        transactionType: "EXPENSE",
+        data: {
+          amount: 100,
+          note: "Invalid",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+        },
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: mockTranslate,
+      });
+
+      expect(getRecentCategoryIds("EXPENSE")).toEqual([]);
+      expect(getRecentCategoryIds("INCOME")).toEqual([]);
+    });
   });
 
   describe("resolveDefaultTransactionType", () => {
@@ -629,11 +759,14 @@ describe("transaction.helper", () => {
       });
 
       it("returns empty array when localStorage.setItem throws", () => {
-        vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-          throw new Error("Quota exceeded");
-        });
+        const setItemSpy = vi
+          .spyOn(Storage.prototype, "setItem")
+          .mockImplementation(() => {
+            throw new Error("Quota exceeded");
+          });
         const res = saveRecentAssetId("asset-1");
         expect(res).toEqual([]);
+        setItemSpy.mockRestore();
       });
     });
 
@@ -675,6 +808,71 @@ describe("transaction.helper", () => {
           "asset-3",
         ]);
       });
+
+      it("deduplicates repeated IDs in recentIds", () => {
+        const sorted = sortByRecent(mockAssets, [
+          "asset-3",
+          "asset-3",
+          "asset-1",
+        ]);
+        expect(sorted.map((a) => a.id)).toEqual([
+          "asset-3",
+          "asset-1",
+          "asset-2",
+          "asset-4",
+        ]);
+      });
+    });
+  });
+
+  describe("recent categories helper", () => {
+    beforeEach(() => {
+      window.localStorage.clear();
+    });
+
+    it("resolves category type from transactionType", () => {
+      expect(resolveRecentCategoryType("EXPENSE")).toBe("EXPENSE");
+      expect(resolveRecentCategoryType("TRANSFER")).toBe("EXPENSE");
+      expect(resolveRecentCategoryType("INCOME")).toBe("INCOME");
+      expect(resolveRecentCategoryType("ADJUSTMENT")).toBeNull();
+    });
+
+    it("saves new category id to front, moves duplicates without repeating, and caps at MAX_RECENT_CATEGORIES", () => {
+      saveRecentCategoryId("cat-1", "EXPENSE");
+      saveRecentCategoryId("cat-2", "EXPENSE");
+      saveRecentCategoryId("cat-3", "EXPENSE");
+      saveRecentCategoryId("cat-4", "EXPENSE");
+      const res = saveRecentCategoryId("cat-5", "EXPENSE");
+
+      expect(res).toEqual(["cat-5", "cat-4", "cat-3", "cat-2"]);
+      expect(res).toHaveLength(MAX_RECENT_CATEGORIES);
+
+      const moved = saveRecentCategoryId("cat-3", "EXPENSE");
+      expect(moved).toEqual(["cat-3", "cat-5", "cat-4", "cat-2"]);
+    });
+
+    it("stores EXPENSE and INCOME recent categories separately", () => {
+      saveRecentCategoryId("cat-exp-1", "EXPENSE");
+      saveRecentCategoryId("cat-inc-1", "INCOME");
+
+      expect(getRecentCategoryIds("EXPENSE")).toEqual(["cat-exp-1"]);
+      expect(getRecentCategoryIds("INCOME")).toEqual(["cat-inc-1"]);
+      expect(
+        window.localStorage.getItem(
+          `${RECENT_CATEGORY_IDS_KEY_PREFIX}_EXPENSE`,
+        ),
+      ).toBe(JSON.stringify(["cat-exp-1"]));
+    });
+
+    it("ignores empty category id and returns empty on invalid JSON", () => {
+      saveRecentCategoryId("cat-1", "EXPENSE");
+      expect(saveRecentCategoryId("", "EXPENSE")).toEqual(["cat-1"]);
+
+      window.localStorage.setItem(
+        `${RECENT_CATEGORY_IDS_KEY_PREFIX}_EXPENSE`,
+        "bad-json{",
+      );
+      expect(getRecentCategoryIds("EXPENSE")).toEqual([]);
     });
   });
 });

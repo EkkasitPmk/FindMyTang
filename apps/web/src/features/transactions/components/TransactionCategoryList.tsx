@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { cn } from "@/shared/lib/utils/core.util";
 import { Plus } from "lucide-react";
 import { getCategoryIcon } from "@/shared/lib/configs/category-icons.config";
@@ -5,6 +6,10 @@ import { Category } from "@/shared/lib/types/category.type";
 import { Button } from "@/shared/components/animate-ui/components/buttons/button";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
+import {
+  getRecentCategoryIds,
+  sortByRecent,
+} from "../helpers/transaction.helper";
 
 const SKELETON_CATEGORIES = Array.from({ length: 12 }, (_, i) => i);
 
@@ -30,6 +35,13 @@ export default function TransactionCategoryList({
   const { t } = useTranslation();
   const paddingClass = containerClassName ?? "px-4 lg:px-0";
 
+  const sortedCategories = useMemo(() => {
+    const type = categories[0]?.type;
+    return type
+      ? sortByRecent(categories, getRecentCategoryIds(type))
+      : categories;
+  }, [categories]);
+
   return (
     <section className={cn("space-y-1", paddingClass)}>
       <p className="text-sm text-secondary-text font-semibold">
@@ -46,7 +58,7 @@ export default function TransactionCategoryList({
         </div>
       ) : (
         <div className="grid grid-cols-4 gap-y-2 overflow-auto max-h-[24dvh]">
-          {categories.map((category) => {
+          {sortedCategories.map((category) => {
             const Icon = getCategoryIcon(category.icon);
             const isSelected = activeCategoryId === category.id;
 

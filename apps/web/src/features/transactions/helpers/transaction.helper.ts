@@ -8,6 +8,7 @@ import {
   CreateTransactionPayload,
 } from "@/shared/lib/types/transaction.type";
 import { ApiErrorResponse } from "@/shared/lib/types/api.type";
+import { CategoryType } from "@/shared/lib/types/category.type";
 import { TranslationKey } from "@/shared/lib/configs/translations.config";
 import { ModalState } from "@/shared/lib/hooks/useModalState.hook";
 
@@ -203,6 +204,13 @@ export const submitTransaction = ({
     return;
   }
 
+  if (finalData.categoryId) {
+    const recentCategoryType = resolveRecentCategoryType(transactionType);
+    if (recentCategoryType) {
+      saveRecentCategoryId(finalData.categoryId, recentCategoryType);
+    }
+  }
+
   createTransaction.mutate({
     type: transactionType,
     data: finalData as unknown as CreateTransactionPayload,
@@ -280,11 +288,26 @@ export const getTransactionTypeOptions = (
 
 export const RECENT_ASSET_IDS_KEY = "findmytang_recent_asset_ids";
 export const MAX_RECENT_ASSETS = 3;
+export const RECENT_CATEGORY_IDS_KEY_PREFIX = "findmytang_recent_category_ids";
+export const MAX_RECENT_CATEGORIES = 4;
 
-export const getRecentAssetIds = (): string[] => {
+export const resolveRecentCategoryType = (
+  transactionType: TransactionType,
+): CategoryType | null => {
+  if (transactionType === "INCOME") return "INCOME";
+  if (transactionType === "EXPENSE" || transactionType === "TRANSFER") {
+    return "EXPENSE";
+  }
+  return null;
+};
+
+const getRecentCategoryStorageKey = (type: CategoryType): string =>
+  `${RECENT_CATEGORY_IDS_KEY_PREFIX}_${type}`;
+
+const readRecentIds = (key: string): string[] => {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(RECENT_ASSET_IDS_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
@@ -295,38 +318,62 @@ export const getRecentAssetIds = (): string[] => {
   }
 };
 
-export const saveRecentAssetId = (id: string): string[] => {
-  if (!id || id === "EXTERNAL" || typeof window === "undefined") {
-    return getRecentAssetIds();
+const writeRecentId = (key: string, id: string, maxItems: number): string[] => {
+  if (!id || typeof window === "undefined") {
+    return readRecentIds(key);
   }
   try {
-    const current = getRecentAssetIds();
+    const current = readRecentIds(key);
     const updated = [id, ...current.filter((item) => item !== id)].slice(
       0,
-      MAX_RECENT_ASSETS,
+      maxItems,
     );
-    window.localStorage.setItem(RECENT_ASSET_IDS_KEY, JSON.stringify(updated));
+    window.localStorage.setItem(key, JSON.stringify(updated));
     return updated;
   } catch {
     return [];
   }
 };
 
-export const sortAssetsByRecent = <T extends { id: string }>(
-  assets: T[],
+export const getRecentAssetIds = (): string[] =>
+  readRecentIds(RECENT_ASSET_IDS_KEY);
+
+export const saveRecentAssetId = (id: string): string[] => {
+  if (id === "EXTERNAL") return getRecentAssetIds();
+  return writeRecentId(RECENT_ASSET_IDS_KEY, id, MAX_RECENT_ASSETS);
+};
+
+export const getRecentCategoryIds = (
+  type: CategoryType = "EXPENSE",
+): string[] => readRecentIds(getRecentCategoryStorageKey(type));
+
+export const saveRecentCategoryId = (
+  id: string,
+  type: CategoryType = "EXPENSE",
+): string[] =>
+  writeRecentId(getRecentCategoryStorageKey(type), id, MAX_RECENT_CATEGORIES);
+
+/** Sorts items so recently used IDs appear first in recency order, followed by remaining items in original order. */
+export const sortByRecent = <T extends { id: string }>(
+  items: T[],
   recentIds: string[],
 ): T[] => {
-  if (!assets.length || !recentIds.length) return assets;
+  if (!items.length || !recentIds.length) return items;
 
-  const recentAssets: T[] = [];
+  const itemById = new Map(items.map((item) => [item.id, item]));
+  const recentItems: T[] = [];
+  const seen = new Set<string>();
+
   for (const id of recentIds) {
-    const found = assets.find((a) => a.id === id);
-    if (found) recentAssets.push(found);
+    const found = itemById.get(id);
+    if (found && !seen.has(id)) {
+      seen.add(id);
+      recentItems.push(found);
+    }
   }
 
-  const remainingAssets = assets.filter(
-    (asset) => !recentAssets.some((r) => r.id === asset.id),
-  );
-
-  return [...recentAssets, ...remainingAssets];
+  const remainingItems = items.filter((item) => !seen.has(item.id));
+  return [...recentItems, ...remainingItems];
 };
+
+export const sortAssetsByRecent = sortByRecent;

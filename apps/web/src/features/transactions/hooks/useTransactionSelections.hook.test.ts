@@ -1,6 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useTransactionSelections } from "./useTransactionSelections.hook";
+import { saveRecentCategoryId } from "../helpers/transaction.helper";
 import { Asset, AssetType } from "@/shared/lib/types/asset.type";
 import { Category } from "@/shared/lib/types/category.type";
 
@@ -104,6 +105,7 @@ describe("useTransactionSelections", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     mockCategoriesData = {
       data: mockCategories,
       isPending: false,
@@ -330,6 +332,20 @@ describe("useTransactionSelections", () => {
       expect(result.current.activeCategoryId).toBeNull();
     });
 
+    it("leaves categories unsorted when the transaction type has no recent category type", () => {
+      const { result } = renderHook(() =>
+        useTransactionSelections({
+          transactionType: "ADJUSTMENT",
+          watchCategoryId: undefined,
+          watchAssetId: undefined,
+          watchToAssetId: undefined,
+          setValue,
+        }),
+      );
+
+      expect(result.current.filteredCategories).toEqual([]);
+    });
+
     it("handles undefined categories gracefully", () => {
       mockCategoriesData = {
         data: undefined,
@@ -349,6 +365,120 @@ describe("useTransactionSelections", () => {
 
       expect(result.current.filteredCategories).toEqual([]);
       expect(result.current.activeCategoryId).toBeNull();
+    });
+
+    it("sorts categories by up to 4 recent IDs per type and preserves remaining order", () => {
+      const manyExpenseCategories: Category[] = Array.from(
+        { length: 6 },
+        (_, i) => ({
+          id: `cat-${i + 1}`,
+          name: `Category ${i + 1}`,
+          type: "EXPENSE",
+          isSystem: false,
+          deletedAt: null,
+        }),
+      );
+      mockCategoriesData = {
+        data: [
+          ...manyExpenseCategories,
+          {
+            id: "cat-inc-1",
+            name: "Salary",
+            type: "INCOME",
+            isSystem: false,
+            deletedAt: null,
+          },
+          {
+            id: "cat-inc-2",
+            name: "Bonus",
+            type: "INCOME",
+            isSystem: false,
+            deletedAt: null,
+          },
+        ],
+        isPending: false,
+        isFetching: false,
+      };
+
+      // Save 5 EXPENSE categories (oldest cat-6 should be evicted past cap of 4)
+      saveRecentCategoryId("cat-6", "EXPENSE");
+      saveRecentCategoryId("cat-5", "EXPENSE");
+      saveRecentCategoryId("cat-3", "EXPENSE");
+      saveRecentCategoryId("cat-4", "EXPENSE");
+      saveRecentCategoryId("cat-2", "EXPENSE");
+      // Saving INCOME category must not interfere with EXPENSE recent slots
+      saveRecentCategoryId("cat-inc-2", "INCOME");
+
+      const { result: expenseResult } = renderHook(() =>
+        useTransactionSelections({
+          transactionType: "EXPENSE",
+          watchCategoryId: undefined,
+          watchAssetId: undefined,
+          watchToAssetId: undefined,
+          setValue,
+        }),
+      );
+
+      expect(expenseResult.current.filteredCategories.map((c) => c.id)).toEqual(
+        ["cat-2", "cat-4", "cat-3", "cat-5", "cat-1", "cat-6"],
+      );
+      expect(expenseResult.current.activeCategoryId).toBe("cat-2");
+
+      const { result: incomeResult } = renderHook(() =>
+        useTransactionSelections({
+          transactionType: "INCOME",
+          watchCategoryId: undefined,
+          watchAssetId: undefined,
+          watchToAssetId: undefined,
+          setValue,
+        }),
+      );
+
+      expect(incomeResult.current.filteredCategories.map((c) => c.id)).toEqual([
+        "cat-inc-2",
+        "cat-inc-1",
+      ]);
+      expect(incomeResult.current.activeCategoryId).toBe("cat-inc-2");
+    });
+
+    it("keeps explicit watchCategoryId selected even when not in recent categories", () => {
+      mockCategoriesData = {
+        data: [
+          {
+            id: "cat-1",
+            name: "Food",
+            type: "EXPENSE",
+            isSystem: false,
+            deletedAt: null,
+          },
+          {
+            id: "cat-2",
+            name: "Drink",
+            type: "EXPENSE",
+            isSystem: false,
+            deletedAt: null,
+          },
+        ],
+        isPending: false,
+        isFetching: false,
+      };
+      saveRecentCategoryId("cat-2", "EXPENSE");
+
+      const { result } = renderHook(() =>
+        useTransactionSelections({
+          transactionType: "EXPENSE",
+          watchCategoryId: "cat-1",
+          watchAssetId: undefined,
+          watchToAssetId: undefined,
+          setValue,
+        }),
+      );
+
+      expect(result.current.filteredCategories.map((c) => c.id)).toEqual([
+        "cat-2",
+        "cat-1",
+      ]);
+      expect(result.current.activeCategoryId).toBe("cat-1");
     });
   });
 

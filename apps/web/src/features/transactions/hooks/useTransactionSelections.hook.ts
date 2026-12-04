@@ -10,7 +10,10 @@ import {
   checkIsLoading,
   getActiveItemId,
   getRecentAssetIds,
+  getRecentCategoryIds,
+  resolveRecentCategoryType,
   sortAssetsByRecent,
+  sortByRecent,
 } from "../helpers/transaction.helper";
 import { useTransactionFormSync } from "./transaction-form.hook";
 
@@ -46,15 +49,18 @@ export function useTransactionSelections({
 
   const targetCategoryType =
     transactionType === "TRANSFER" ? "EXPENSE" : (transactionType as string);
-  const filteredCategories = useMemo(
-    () =>
+  const recentCategoryType = resolveRecentCategoryType(transactionType);
+  const filteredCategories = useMemo(() => {
+    const raw =
       categories?.filter(
         (category) =>
           category.type === targetCategoryType &&
           (!category.deletedAt || category.id === watchCategoryId),
-      ) || [],
-    [categories, targetCategoryType, watchCategoryId],
-  );
+      ) || [];
+    return recentCategoryType
+      ? sortByRecent(raw, getRecentCategoryIds(recentCategoryType))
+      : raw;
+  }, [categories, targetCategoryType, recentCategoryType, watchCategoryId]);
   const safeAssets = useMemo(() => {
     const raw =
       assets?.filter(
