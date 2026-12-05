@@ -247,7 +247,7 @@ export default function TransactionMoreDetails({
             )}
 
             <div className="space-y-2">
-              <p className="text-sm text-secondary-text font-medium">
+              <p className="text-sm text-secondary-text font-semibold">
                 {t("attachment")}
               </p>
               {isLoadingTx ? (
