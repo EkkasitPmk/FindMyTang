@@ -7,6 +7,7 @@ export interface CategoryBreakdownChartLabelProps {
   fill?: string;
   payload?: {
     categoryName: string;
+    percentage?: number;
   };
 }
 
@@ -34,6 +35,8 @@ export const CategoryBreakdownChartLabel = (
   // ขยับข้อความออกจากปลายเส้น 2px
   const textX = endX + (endX > cx ? 4 : -4);
 
+  const percentage = payload?.percentage ?? percent * 100;
+
   return (
     <g>
       <text
@@ -45,7 +48,7 @@ export const CategoryBreakdownChartLabel = (
         className="text-[0.625rem] font-medium"
       >
         <tspan x={textX} dy="-0em">
-          • {payload?.categoryName || ""} {(percent * 100).toFixed(0)}%
+          • {payload?.categoryName || ""} {percentage.toFixed(1)}%
         </tspan>
       </text>
     </g>
