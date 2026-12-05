@@ -30,7 +30,6 @@ export default function AnalyticsContainer({
 
   const handleTabChange = (value: string) => {
     setActiveTab(value as "category" | "trends" | "assets");
-    window.dispatchEvent(new Event("bottomnav:show"));
   };
 
   const tabs = [

@@ -60,7 +60,6 @@ export default function JournalContainer({
 
   const handleViewModeChange = (value: string) => {
     setViewMode(value as ViewMode);
-    window.dispatchEvent(new Event("bottomnav:show"));
   };
 
   const isDeleted = selectedType === "deleted";

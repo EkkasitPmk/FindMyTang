@@ -31,11 +31,7 @@ export function adjustScrollAnchor(
   const delta = getAbsoluteTop(el, scrollElement) - oldTop;
   if (Math.abs(delta) <= 1) return;
 
-  scrollElement.dataset.programmaticScroll = "true";
   scrollElement.scrollTop += delta;
-  requestAnimationFrame(() => {
-    scrollElement.dataset.programmaticScroll = "false";
-  });
 }
 
 export function recordItemPositions(
