@@ -8,6 +8,7 @@ import {
   sortRecurringExpenses,
   advanceCycle,
   getPendingBillsInfo,
+  filterSelectableAssets,
 } from "./recurring.helper";
 import {
   RecurringCycle,
@@ -393,6 +394,40 @@ describe("recurring.helper", () => {
         true,
       );
       expect(info.currentCycleDate.startsWith("2026-10-23")).toBe(true);
+    });
+  });
+
+  describe("filterSelectableAssets", () => {
+    const mockAssets = [
+      { id: "active-1", isArchived: false, deletedAt: null },
+      { id: "archived-1", isArchived: true, deletedAt: null },
+      {
+        id: "deleted-1",
+        isArchived: false,
+        deletedAt: "2026-10-01T00:00:00.000Z",
+      },
+      { id: "active-2", isArchived: false, deletedAt: null },
+    ];
+
+    it("excludes archived and deleted assets when creating a new recurring item", () => {
+      const result = filterSelectableAssets(mockAssets);
+      expect(result.map((a) => a.id)).toEqual(["active-1", "active-2"]);
+    });
+
+    it("keeps an archived or deleted asset when it is already assigned to the item", () => {
+      const withArchived = filterSelectableAssets(mockAssets, "archived-1");
+      expect(withArchived.map((a) => a.id)).toEqual([
+        "active-1",
+        "archived-1",
+        "active-2",
+      ]);
+
+      const withDeleted = filterSelectableAssets(mockAssets, "deleted-1");
+      expect(withDeleted.map((a) => a.id)).toEqual([
+        "active-1",
+        "deleted-1",
+        "active-2",
+      ]);
     });
   });
 });

@@ -265,3 +265,15 @@ export const sortRecurringExpenses = (
     return dateA - dateB;
   });
 };
+
+export const filterSelectableAssets = <
+  T extends { id: string; isArchived?: boolean; deletedAt?: string | null },
+>(
+  assets: T[],
+  currentAssetId?: string | null,
+): T[] =>
+  assets.filter(
+    (asset) =>
+      (!asset.isArchived && !asset.deletedAt) ||
+      (Boolean(currentAssetId) && asset.id === currentAssetId),
+  );

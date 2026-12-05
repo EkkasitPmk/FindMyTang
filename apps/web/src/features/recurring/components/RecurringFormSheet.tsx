@@ -37,6 +37,7 @@ import {
   saveRecentAssetId,
   sortAssetsByRecent,
 } from "@/features/transactions/helpers/transaction.helper";
+import { filterSelectableAssets } from "../helpers/recurring.helper";
 import { RecurringBillingCyclePills } from "./RecurringBillingCyclePills";
 import { RecurringDatePicker } from "./RecurringDatePicker";
 import { RecurringAmountField } from "./RecurringAmountField";
@@ -64,8 +65,13 @@ function RecurringFormContent({
   const updateMutation = useUpdateRecurringExpenseMutation();
 
   const expenseCategories = useMemo(
-    () => categories.filter((c) => c.type === "EXPENSE" || !c.type),
-    [categories],
+    () =>
+      categories.filter(
+        (c) =>
+          (c.type === "EXPENSE" || !c.type) &&
+          (!c.deletedAt || c.id === itemToEdit?.categoryId),
+      ),
+    [categories, itemToEdit?.categoryId],
   );
   const isEditing = Boolean(itemToEdit);
 
@@ -86,8 +92,12 @@ function RecurringFormContent({
   );
   const [assetId, setAssetId] = useState<string>(itemToEdit?.assetId ?? "");
   const sortedAssets = useMemo(
-    () => sortAssetsByRecent(assets, getRecentAssetIds()),
-    [assets],
+    () =>
+      sortAssetsByRecent(
+        filterSelectableAssets(assets, itemToEdit?.assetId),
+        getRecentAssetIds(),
+      ),
+    [assets, itemToEdit?.assetId],
   );
   const selectedAssetId =
     assetId ||

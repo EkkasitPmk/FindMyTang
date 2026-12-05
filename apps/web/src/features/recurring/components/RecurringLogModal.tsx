@@ -13,7 +13,10 @@ import {
 import { Button } from "@/shared/components/animate-ui/components/buttons/button";
 import { useRecurringLogModalStore } from "../hooks/recurring-sheet.hook";
 import { useLogRecurringExpenseMutation } from "../hooks/useRecurring.hook";
-import { advanceCycle } from "../helpers/recurring.helper";
+import {
+  advanceCycle,
+  filterSelectableAssets,
+} from "../helpers/recurring.helper";
 import { format, parseISO } from "date-fns";
 import { th, enUS } from "date-fns/locale";
 import { toast } from "react-toastify";
@@ -51,8 +54,12 @@ function RecurringLogForm({
   const [paymentDate, setPaymentDate] = useState<Date>(() => new Date());
   const [assetId, setAssetId] = useState<string>(itemToLog.assetId || "");
   const sortedAssets = useMemo(
-    () => sortAssetsByRecent(assets, getRecentAssetIds()),
-    [assets],
+    () =>
+      sortAssetsByRecent(
+        filterSelectableAssets(assets, itemToLog.assetId),
+        getRecentAssetIds(),
+      ),
+    [assets, itemToLog.assetId],
   );
   const selectedAssetId =
     assetId ||
@@ -179,7 +186,7 @@ function RecurringLogForm({
           />
 
           {/* Payment Account (Asset) Selection - Reusing TransactionAssetList from Transactions */}
-          {assets.length > 0 && (
+          {sortedAssets.length > 0 && (
             <div className="-mx-5">
               <TransactionAssetList
                 assets={sortedAssets}
