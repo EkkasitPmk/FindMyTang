@@ -897,8 +897,8 @@ export const translations = {
     selectAPhoto: "Select a photo",
     addPhoto: "Add Photo",
     asset: "Asset",
-    assetFrom: "Asset (from)",
-    assetTo: "Asset (to)",
+    assetFrom: "Asset (From)",
+    assetTo: "Asset (To)",
     categoryUppercase: "Category",
     errSelectTargetAsset: "Please select a target asset",
     errSelectCategory: "Please select a category",
@@ -924,7 +924,7 @@ export const translations = {
       "You selected {dateTime}, but have not confirmed it. Save using the previously confirmed date and time?",
     saveConfirmedDate: "Save confirmed date",
     returnToDatePicker: "Return to picker",
-    details: "DETAILS",
+    details: "Details",
     deletedTransactionsNotice:
       "Deleted transactions are permanently removed after 30 days.",
 

@@ -189,7 +189,7 @@ export default function TransactionMoreDetails({
 
       {isMoreDetailsOpen && (
         <section className="space-y-1 px-4 lg:px-0">
-          <p className="uppercase text-sm text-secondary-text font-medium">
+          <p className="text-sm text-secondary-text font-semibold">
             {t("details")}
           </p>
           <div className="space-y-3">
@@ -216,7 +216,7 @@ export default function TransactionMoreDetails({
                   >
                     <CalendarLucide size={18} className="text-secondary-text" />
                     <div className="flex flex-col flex-1 text-left">
-                      <span className="text-secondary-text text-xs font-medium uppercase">
+                      <span className="text-secondary-text text-xs font-medium">
                         {t("date")}
                       </span>
                       <span className="text-sm font-medium">{displayDate}</span>
@@ -247,7 +247,7 @@ export default function TransactionMoreDetails({
             )}
 
             <div className="space-y-2">
-              <p className="uppercase text-xs text-secondary-text font-medium">
+              <p className="text-sm text-secondary-text font-medium">
                 {t("attachment")}
               </p>
               {isLoadingTx ? (

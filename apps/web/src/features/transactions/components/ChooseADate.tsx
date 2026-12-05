@@ -90,7 +90,7 @@ export default function ChooseADate({
           <div className="flex items-center justify-between gap-2 w-full pt-3 border-t border-border">
             <label
               htmlFor="transaction-time"
-              className="flex items-center gap-1.5 text-xs font-semibold uppercase text-secondary-text tracking-wider cursor-pointer"
+              className="flex items-center gap-1.5 text-xs font-medium text-secondary-text cursor-pointer"
             >
               <Clock size={16} className="text-secondary-text" />
               <span>{t("time")}</span>

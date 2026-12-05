@@ -52,7 +52,7 @@ export default function TransactionDescriptionField({
         </svg>
         <label
           htmlFor={id}
-          className="text-secondary-text text-xs font-medium uppercase cursor-pointer"
+          className="text-secondary-text text-xs font-medium cursor-pointer"
         >
           {label ?? t("description")}
         </label>
