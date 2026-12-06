@@ -70,6 +70,52 @@ export class TransactionCategoryRelationDto {
   icon!: string | null;
 }
 
+export class TransactionSplitResponseDto {
+  @ApiProperty({
+    description: "Unique split ID (UUID)",
+    example: "s1p2l3i4-5678-90ab-cdef-1234567890ab",
+    type: String,
+  })
+  id!: string;
+
+  @ApiProperty({
+    description: "Category ID for this split item",
+    example: "c1d2e3f4-5678-90ab-cdef-1234567890ab",
+    nullable: true,
+    type: String,
+  })
+  categoryId!: string | null;
+
+  @ApiProperty({
+    description: "Split item amount",
+    example: 250.5,
+    type: Number,
+  })
+  amount!: number;
+
+  @ApiProperty({
+    description: "Optional note for this split item",
+    example: "Bento box",
+    nullable: true,
+    type: String,
+  })
+  note!: string | null;
+
+  @ApiProperty({
+    description: "Zero-based display order of this split item",
+    example: 0,
+    type: Number,
+  })
+  displayOrder!: number;
+
+  @ApiProperty({
+    description: "Associated category details for this split item",
+    type: TransactionCategoryRelationDto,
+    required: false,
+  })
+  category?: TransactionCategoryRelationDto;
+}
+
 export class TransactionResponseDto {
   @ApiProperty({
     description: "Unique transaction ID (UUID)",
@@ -158,6 +204,13 @@ export class TransactionResponseDto {
     required: false,
   })
   category?: TransactionCategoryRelationDto;
+
+  @ApiProperty({
+    description: "Itemized category splits for EXPENSE transactions",
+    type: [TransactionSplitResponseDto],
+    required: false,
+  })
+  splits?: TransactionSplitResponseDto[];
 
   @ApiProperty({
     description: "ISO timestamp when created",

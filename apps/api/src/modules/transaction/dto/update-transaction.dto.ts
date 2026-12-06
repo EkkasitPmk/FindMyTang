@@ -1,8 +1,21 @@
 import { ApiProperty, PartialType } from "@nestjs/swagger";
 import { CreateTransactionDto } from "./create-transaction.dto";
-import { IsOptional, IsString, IsDateString, MaxLength } from "class-validator";
-import { Transform } from "class-transformer";
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsDateString,
+  IsOptional,
+  IsString,
+  MaxLength,
+  ValidateNested,
+} from "class-validator";
+import { Transform, Type } from "class-transformer";
 import { TransactionType } from "@prisma/client";
+import {
+  CreateTransactionSplitDto,
+  MAX_TRANSACTION_SPLITS,
+  transformTransactionSplits,
+} from "./transaction-split.dto";
 
 export class UpdateTransactionDto extends PartialType(CreateTransactionDto) {
   @ApiProperty({
@@ -97,4 +110,18 @@ export class UpdateTransactionDto extends PartialType(CreateTransactionDto) {
       : new Date(value as string),
   )
   deletedAt?: Date | null;
+
+  @ApiProperty({
+    description:
+      "Replacement splits for EXPENSE transactions (2-50 items, or [] to convert back to single-category; accepts JSON string in multipart/form-data)",
+    required: false,
+    type: [CreateTransactionSplitDto],
+  })
+  @IsOptional()
+  @Transform(({ value }) => transformTransactionSplits(value))
+  @IsArray()
+  @ArrayMaxSize(MAX_TRANSACTION_SPLITS)
+  @ValidateNested({ each: true })
+  @Type(() => CreateTransactionSplitDto)
+  splits?: CreateTransactionSplitDto[];
 }

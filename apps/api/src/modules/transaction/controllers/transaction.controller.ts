@@ -32,12 +32,23 @@ import {
 } from "../dto/transaction-response.dto";
 import { JwtAuthGuard } from "../../auth/guards/jwt-auth.guard";
 import { CurrentUser } from "../../auth/decorators/current-user.decorator";
-import type { User, Transaction, Asset, Category } from "@prisma/client";
+import type {
+  User,
+  Transaction,
+  TransactionSplit,
+  Asset,
+  Category,
+} from "@prisma/client";
+
+type TransactionSplitWithCategory = TransactionSplit & {
+  category?: Category | null;
+};
 
 type TransactionWithRelations = Transaction & {
   asset?: Asset | null;
   toAsset?: Asset | null;
   category?: Category | null;
+  splits?: TransactionSplitWithCategory[];
 };
 
 function toResponse(tx: TransactionWithRelations): TransactionResponseDto {
@@ -75,6 +86,24 @@ function toResponse(tx: TransactionWithRelations): TransactionResponseDto {
           color: tx.category.color,
           icon: tx.category.icon,
         }
+      : undefined,
+    splits: tx.splits
+      ? tx.splits.map((split) => ({
+          id: split.id,
+          categoryId: split.categoryId,
+          amount: Number(split.amount),
+          note: split.note,
+          displayOrder: split.displayOrder,
+          category: split.category
+            ? {
+                id: split.category.id,
+                name: split.category.name,
+                type: split.category.type,
+                color: split.category.color,
+                icon: split.category.icon,
+              }
+            : undefined,
+        }))
       : undefined,
     createdAt: tx.createdAt,
     updatedAt: tx.updatedAt,
