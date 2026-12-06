@@ -315,6 +315,24 @@ export class CategoryTransactionItemDto {
     required: false,
   })
   toAsset?: any;
+
+  @ApiProperty({
+    description:
+      "True when this drilldown entry represents a split portion of a multi-item receipt",
+    example: true,
+    required: false,
+    type: Boolean,
+  })
+  isSplit?: boolean;
+
+  @ApiProperty({
+    description:
+      "Full parent receipt total amount when isSplit is true (for user context)",
+    example: 850.0,
+    required: false,
+    type: Number,
+  })
+  totalAmount?: number;
 }
 
 export class CategoryTransactionsResponseDto {

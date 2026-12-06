@@ -1,4 +1,7 @@
+import { BadRequestException, ValidationPipe } from "@nestjs/common";
+import { Prisma, TransactionType } from "@prisma/client";
 import { AuthService } from "./auth.service";
+import { SyncGuestDto } from "../dto/sync-guest.dto";
 
 describe("AuthService refresh session cleanup", () => {
   it("deletes revoked or expired sessions older than the retention window", async () => {
@@ -224,6 +227,212 @@ describe("AuthService refresh session cleanup", () => {
       await expect(service.refresh("logged-out-token")).rejects.toThrow(
         "Refresh session is invalid or revoked",
       );
+    });
+  });
+
+  describe("syncGuest split transactions", () => {
+    it("maps split localCategoryIds and creates nested splits during guest sync", async () => {
+      const transactionCreate = jest.fn().mockResolvedValue({ id: "cloud-tx" });
+      const uploadBase64 = jest.fn().mockResolvedValue("uploads/guest.jpg");
+      const service = Object.create(AuthService.prototype) as AuthService;
+      Object.assign(service, {
+        storageService: { uploadBase64 },
+      });
+
+      const assetMap = new Map([["local-asset-1", "cloud-asset-1"]]);
+      const categoryMap = new Map([
+        ["local-cat-food", "cloud-cat-food"],
+        ["local-cat-home", "cloud-cat-home"],
+      ]);
+
+      const syncedCount = await (
+        service as unknown as {
+          _syncTransactions: (
+            tx: unknown,
+            userId: string,
+            transactions: SyncGuestDto["transactions"],
+            assets: Map<string, string>,
+            categories: Map<string, string>,
+          ) => Promise<number>;
+        }
+      )._syncTransactions(
+        { transaction: { create: transactionCreate } },
+        "user-1",
+        [
+          {
+            localId: "local-tx-1",
+            localAssetId: "local-asset-1",
+            localCategoryId: "local-cat-food",
+            type: TransactionType.EXPENSE,
+            amount: 850,
+            date: "2026-12-07T00:00:00.000Z",
+            note: "Tops",
+            attachmentUrl: "data:image/png;base64,abc",
+            splits: [
+              { localCategoryId: "local-cat-food", amount: 500, note: "Lunch" },
+              { localCategoryId: "local-cat-home", amount: 250, note: "Soap" },
+              { localCategoryId: null, amount: 100, note: "Deleted cat item" },
+            ],
+          },
+        ],
+        assetMap,
+        categoryMap,
+      );
+
+      expect(syncedCount).toBe(1);
+      expect(uploadBase64).toHaveBeenCalledTimes(1);
+      expect(transactionCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: TransactionType.EXPENSE,
+          amount: new Prisma.Decimal(850),
+          assetId: "cloud-asset-1",
+          categoryId: null,
+          attachmentUrl: "uploads/guest.jpg",
+          splits: {
+            create: [
+              {
+                categoryId: "cloud-cat-food",
+                amount: new Prisma.Decimal(500),
+                note: "Lunch",
+                displayOrder: 0,
+              },
+              {
+                categoryId: "cloud-cat-home",
+                amount: new Prisma.Decimal(250),
+                note: "Soap",
+                displayOrder: 1,
+              },
+              {
+                categoryId: null,
+                amount: new Prisma.Decimal(100),
+                note: "Deleted cat item",
+                displayOrder: 2,
+              },
+            ],
+          },
+        }),
+      });
+    });
+
+    it("rejects invalid guest splits before uploading attachments", async () => {
+      const transactionCreate = jest.fn();
+      const uploadBase64 = jest.fn();
+      const service = Object.create(AuthService.prototype) as AuthService;
+      Object.assign(service, {
+        storageService: { uploadBase64 },
+      });
+
+      const assetMap = new Map([["local-asset-1", "cloud-asset-1"]]);
+      const categoryMap = new Map([["local-cat-food", "cloud-cat-food"]]);
+      const runSync = (transactions: SyncGuestDto["transactions"]) =>
+        (
+          service as unknown as {
+            _syncTransactions: (
+              tx: unknown,
+              userId: string,
+              txs: SyncGuestDto["transactions"],
+              assets: Map<string, string>,
+              categories: Map<string, string>,
+            ) => Promise<number>;
+          }
+        )._syncTransactions(
+          { transaction: { create: transactionCreate } },
+          "user-1",
+          transactions,
+          assetMap,
+          categoryMap,
+        );
+
+      await expect(
+        runSync([
+          {
+            localId: "tx-bad-sum",
+            localAssetId: "local-asset-1",
+            type: TransactionType.EXPENSE,
+            amount: 850,
+            date: "2026-12-07T00:00:00.000Z",
+            attachmentUrl: "data:image/png;base64,abc",
+            splits: [
+              { localCategoryId: "local-cat-food", amount: 500 },
+              { localCategoryId: "local-cat-food", amount: 300 },
+            ],
+          },
+        ]),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        runSync([
+          {
+            localId: "tx-bad-type",
+            localAssetId: "local-asset-1",
+            type: TransactionType.INCOME,
+            amount: 500,
+            date: "2026-12-07T00:00:00.000Z",
+            splits: [
+              { localCategoryId: "local-cat-food", amount: 250 },
+              { localCategoryId: "local-cat-food", amount: 250 },
+            ],
+          },
+        ]),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(uploadBase64).not.toHaveBeenCalled();
+      expect(transactionCreate).not.toHaveBeenCalled();
+    });
+
+    it("validates SyncGuestDto split items with ValidationPipe (forbidNonWhitelisted)", async () => {
+      const pipe = new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        forbidNonWhitelisted: true,
+      });
+
+      const valid = (await pipe.transform(
+        {
+          assets: [],
+          categories: [],
+          transactions: [
+            {
+              localId: "tx-1",
+              localAssetId: "asset-1",
+              type: TransactionType.EXPENSE,
+              amount: 850,
+              date: "2026-12-07T00:00:00.000Z",
+              splits: [
+                { localCategoryId: "cat-1", amount: 500, note: "Food" },
+                { localCategoryId: null, amount: 350 },
+              ],
+            },
+          ],
+        },
+        { type: "body", metatype: SyncGuestDto },
+      )) as SyncGuestDto;
+
+      expect(valid.transactions[0].splits).toHaveLength(2);
+      expect(valid.transactions[0].splits?.[0].localCategoryId).toBe("cat-1");
+
+      await expect(
+        pipe.transform(
+          {
+            assets: [],
+            categories: [],
+            transactions: [
+              {
+                localId: "tx-1",
+                localAssetId: "asset-1",
+                type: TransactionType.EXPENSE,
+                amount: 850,
+                date: "2026-12-07T00:00:00.000Z",
+                splits: [
+                  { categoryId: "cat-1", amount: 500 },
+                  { localCategoryId: "cat-2", amount: 350 },
+                ],
+              },
+            ],
+          },
+          { type: "body", metatype: SyncGuestDto },
+        ),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

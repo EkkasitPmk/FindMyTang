@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../../prisma/prisma.service";
-import { TransactionType } from "@prisma/client";
+import { Prisma, TransactionType } from "@prisma/client";
 
 @Injectable()
 export class AnalyticsRepository {
@@ -38,6 +38,10 @@ export class AnalyticsRepository {
       where,
       include: {
         category: true,
+        splits: {
+          include: { category: true },
+          orderBy: { displayOrder: "asc" },
+        },
       },
     });
   }
@@ -88,13 +92,21 @@ export class AnalyticsRepository {
     const startDate = new Date(year, month - 1, 1);
     const endDate = new Date(year, month, 1);
 
-    let categoryFilter: Record<string, unknown> = { categoryId };
+    let categoryFilter: Prisma.TransactionWhereInput = {
+      OR: [{ categoryId }, { splits: { some: { categoryId } } }],
+    };
     if (categoryId === "uncategorized_adjustment") {
-      categoryFilter = { categoryId: null, type: "ADJUSTMENT" };
+      categoryFilter = { categoryId: null, type: TransactionType.ADJUSTMENT };
     } else if (categoryId === "uncategorized_transfer") {
-      categoryFilter = { categoryId: null, type: "TRANSFER" };
+      categoryFilter = { categoryId: null, type: TransactionType.TRANSFER };
     } else if (categoryId === "uncategorized") {
-      categoryFilter = { categoryId: null };
+      categoryFilter = {
+        type: { in: [TransactionType.INCOME, TransactionType.EXPENSE] },
+        OR: [
+          { categoryId: null, splits: { none: {} } },
+          { splits: { some: { categoryId: null } } },
+        ],
+      };
     }
 
     return this.prisma.transaction.findMany({
@@ -121,6 +133,9 @@ export class AnalyticsRepository {
             name: true,
             type: true,
           },
+        },
+        splits: {
+          orderBy: { displayOrder: "asc" },
         },
       },
       orderBy: {
