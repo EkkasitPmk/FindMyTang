@@ -54,6 +54,8 @@ export const drilldownTransactionSchema = z.object({
     })
     .nullable()
     .optional(),
+  isSplit: z.boolean().optional(),
+  totalAmount: z.number().optional(),
 });
 
 export const drilldownSummarySchema = z.object({

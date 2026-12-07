@@ -1,6 +1,8 @@
 import http from "@/shared/lib/api/http";
 import {
   CreateTransactionPayload,
+  CreateTransactionSplitInput,
+  LocalTransactionSplit,
   TransactionQuery,
   UpdateTransactionRequest,
   TransactionResponse,
@@ -10,6 +12,7 @@ import {
 import { useGuestStore } from "@/shared/lib/storages/guest.storage";
 import {
   db,
+  LocalCategory,
   LocalTransaction,
   TransactionType as DexieTransactionType,
 } from "@/shared/lib/storages/dexie.storage";
@@ -18,6 +21,171 @@ import {
   transactionResponseSchema,
   paginatedTransactionResponseSchema,
 } from "../schemas/transaction.response.schema";
+
+const MAX_TRANSACTION_SPLITS = 50;
+
+const toSatang = (amount: number): number => Math.round(Number(amount) * 100);
+
+const mapCategoryRelation = (category: LocalCategory) => ({
+  id: category.id,
+  name: category.name,
+  type: category.type as string,
+  color: category.color ?? undefined,
+  icon: category.icon ?? undefined,
+});
+
+const mapSplitsWithCategories = (
+  splits: LocalTransactionSplit[],
+  categoryMap: Map<string, LocalCategory>,
+) =>
+  [...splits]
+    .sort((a, b) => a.displayOrder - b.displayOrder)
+    .map((split) => {
+      const category = split.categoryId
+        ? categoryMap.get(split.categoryId)
+        : undefined;
+      return {
+        id: split.id,
+        categoryId: split.categoryId ?? null,
+        amount: split.amount,
+        note: split.note ?? null,
+        displayOrder: split.displayOrder,
+        category: category ? mapCategoryRelation(category) : undefined,
+      };
+    });
+
+const validateAndBuildLocalSplits = (
+  type: TransactionType,
+  totalAmount: number,
+  splits: CreateTransactionSplitInput[],
+): LocalTransactionSplit[] => {
+  if (type !== "EXPENSE") {
+    throw new Error("Splits are only supported for EXPENSE transactions");
+  }
+  if (splits.length < 2) {
+    throw new Error("Split transactions must contain at least 2 items");
+  }
+  if (splits.length > MAX_TRANSACTION_SPLITS) {
+    throw new Error(
+      `Split transactions cannot exceed ${MAX_TRANSACTION_SPLITS} items`,
+    );
+  }
+
+  let splitSumSatang = 0;
+  for (const split of splits) {
+    if (!split.categoryId) {
+      throw new Error("Each split must have a category");
+    }
+    if (!Number.isFinite(split.amount) || split.amount <= 0) {
+      throw new Error("Each split amount must be greater than 0");
+    }
+    splitSumSatang += toSatang(split.amount);
+  }
+
+  if (totalAmount <= 0 || splitSumSatang !== toSatang(totalAmount)) {
+    throw new Error("Split amounts must equal the transaction total amount");
+  }
+
+  return splits.map((split, index) => ({
+    id: uuidv4(),
+    categoryId: split.categoryId,
+    amount: split.amount,
+    note: split.note ?? null,
+    displayOrder: split.displayOrder ?? index,
+  }));
+};
+
+const appendPayloadToFormData = (
+  formData: FormData,
+  payload: Record<string, unknown>,
+) => {
+  Object.entries(payload).forEach(([key, value]) => {
+    formData.append(
+      key,
+      typeof value === "object" && value !== null
+        ? JSON.stringify(value)
+        : String(value),
+    );
+  });
+};
+
+const matchesSplitSearch = (
+  splits: LocalTransactionSplit[] | undefined,
+  lowerSearch: string,
+  normalizedSearch: string,
+  categoryMap: Map<string, string>,
+): boolean => {
+  if (!splits?.length) return false;
+  return splits.some((split) => {
+    const noteMatch = Boolean(split.note?.toLowerCase().includes(lowerSearch));
+    const categoryMatch = split.categoryId
+      ? Boolean(categoryMap.get(split.categoryId)?.includes(lowerSearch))
+      : false;
+    const amountMatch =
+      normalizedSearch !== "" &&
+      Math.abs(Number(split.amount)).toFixed(2).includes(normalizedSearch);
+    return noteMatch || categoryMatch || amountMatch;
+  });
+};
+
+const assertExistingGuestSplitMetadataUpdateAllowed = (
+  existing: LocalTransaction,
+  data: UpdateTransactionRequest,
+  nextType: TransactionType,
+) => {
+  if (nextType !== "EXPENSE") {
+    throw new Error(
+      "Cannot change type of a split transaction without clearing splits",
+    );
+  }
+  if (
+    data.amount !== undefined &&
+    toSatang(data.amount) !== toSatang(existing.amount)
+  ) {
+    throw new Error(
+      "Cannot change amount of a split transaction without providing updated splits",
+    );
+  }
+  if (data.categoryId) {
+    throw new Error(
+      "Cannot set categoryId on a split transaction without clearing splits",
+    );
+  }
+};
+
+const resolveUpdatedGuestSplits = (
+  existing: LocalTransaction,
+  data: UpdateTransactionRequest,
+  nextType: TransactionType,
+  nextAmount: number,
+): {
+  splits: LocalTransactionSplit[] | undefined;
+  isSplitAfterUpdate: boolean;
+} => {
+  const existingSplits = existing.splits ?? [];
+
+  if (data.splits !== undefined) {
+    if (data.splits.length > 0) {
+      return {
+        splits: validateAndBuildLocalSplits(nextType, nextAmount, data.splits),
+        isSplitAfterUpdate: true,
+      };
+    }
+    const isIncomeOrExpense = nextType === "INCOME" || nextType === "EXPENSE";
+    const hasCategory = Boolean(data.categoryId || existing.categoryId);
+    if (isIncomeOrExpense && !hasCategory) {
+      throw new Error("Category is required for income/expense");
+    }
+    return { splits: [], isSplitAfterUpdate: false };
+  }
+
+  if (existingSplits.length > 0) {
+    assertExistingGuestSplitMetadataUpdateAllowed(existing, data, nextType);
+    return { splits: existingSplits, isSplitAfterUpdate: true };
+  }
+
+  return { splits: existing.splits, isSplitAfterUpdate: false };
+};
 
 const mapLocalToTransactionResponse = async (
   t: LocalTransaction,
@@ -31,14 +199,26 @@ const mapLocalToTransactionResponse = async (
   if (t.categoryId) {
     const category = await db.categories.get(t.categoryId);
     if (category) {
-      mapped.category = {
-        id: category.id,
-        name: category.name,
-        type: category.type as string,
-        color: category.color ?? undefined,
-        icon: category.icon ?? undefined,
-      };
+      mapped.category = mapCategoryRelation(category);
     }
+  }
+
+  if (t.splits) {
+    const uniqueCategoryIds = Array.from(
+      new Set(
+        t.splits
+          .map((split) => split.categoryId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const fetchedCategories = await Promise.all(
+      uniqueCategoryIds.map((id) => db.categories.get(id)),
+    );
+    const splitCategoryMap = new Map<string, LocalCategory>();
+    fetchedCategories.forEach((cat) => {
+      if (cat) splitCategoryMap.set(cat.id, cat);
+    });
+    mapped.splits = mapSplitsWithCategories(t.splits, splitCategoryMap);
   }
 
   if (t.assetId) {
@@ -114,11 +294,6 @@ const createGuestTransactionApi = async (
   data: CreateTransactionPayload,
   type: TransactionType,
 ): Promise<TransactionResponse> => {
-  let attachmentUrl = null;
-  if (data.file) {
-    attachmentUrl = await fileToBase64(data.file);
-  }
-
   let amount = data.amount;
   if (type === "ADJUSTMENT") {
     const asset = await db.assets.get(data.assetId);
@@ -127,20 +302,34 @@ const createGuestTransactionApi = async (
     }
   }
 
-  const newTx = {
+  const rawSplits = "splits" in data ? data.splits : undefined;
+  const localSplits =
+    rawSplits && rawSplits.length > 0
+      ? validateAndBuildLocalSplits(type, amount, rawSplits)
+      : undefined;
+
+  let attachmentUrl = null;
+  if (data.file) {
+    attachmentUrl = await fileToBase64(data.file);
+  }
+
+  const resolvedCategoryId =
+    "categoryId" in data && data.categoryId ? data.categoryId : null;
+
+  const newTx: LocalTransaction = {
     id: uuidv4(),
     amount: amount,
     date: data.transactionDate,
     type: type as unknown as DexieTransactionType,
     assetId: data.assetId,
-    categoryId:
-      "categoryId" in data && data.categoryId ? data.categoryId : null,
+    categoryId: localSplits ? null : resolvedCategoryId,
     toAssetId:
       "toAssetId" in data && data.toAssetId !== "EXTERNAL"
         ? data.toAssetId
         : null,
     note: data.note || null,
     attachmentUrl,
+    ...(localSplits ? { splits: localSplits } : {}),
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     deletedAt: null,
@@ -169,12 +358,13 @@ const createCloudTransactionApi = async (
   if ("toAssetId" in data && data.toAssetId && data.toAssetId !== "EXTERNAL") {
     payload.toAssetId = data.toAssetId;
   }
+  if ("splits" in data && data.splits && data.splits.length > 0) {
+    payload.splits = data.splits;
+  }
 
   if (data.file) {
     const formData = new FormData();
-    Object.entries(payload).forEach(([key, value]) => {
-      formData.append(key, String(value));
-    });
+    appendPayloadToFormData(formData, payload);
 
     const arrayBuffer = await data.file.arrayBuffer();
     const safeBlob = new Blob([arrayBuffer], { type: data.file.type });
@@ -224,8 +414,13 @@ export const getTransactionsApi = async (
       all = all.filter(
         (t) => t.type === (query.type as unknown as DexieTransactionType),
       );
-    if (query?.categoryId)
-      all = all.filter((t) => t.categoryId === query.categoryId);
+    if (query?.categoryId) {
+      all = all.filter(
+        (t) =>
+          t.categoryId === query.categoryId ||
+          Boolean(t.splits?.some((s) => s.categoryId === query.categoryId)),
+      );
+    }
 
     if (query?.from && query?.to) {
       all = all.filter((t) => t.date >= query.from! && t.date <= query.to!);
@@ -259,6 +454,12 @@ export const getTransactionsApi = async (
         const amountMatch =
           normalizedSearch !== "" &&
           Math.abs(Number(t.amount)).toFixed(2).includes(normalizedSearch);
+        const splitMatch = matchesSplitSearch(
+          t.splits,
+          lowerSearch,
+          normalizedSearch,
+          categoryMap,
+        );
 
         return (
           noteMatch ||
@@ -266,7 +467,8 @@ export const getTransactionsApi = async (
           assetMatch ||
           toAssetMatch ||
           typeMatch ||
-          amountMatch
+          amountMatch ||
+          splitMatch
         );
       });
     }
@@ -311,14 +513,12 @@ export const getTransactionsApi = async (
       if (t.categoryId) {
         const category = categoryMap.get(t.categoryId);
         if (category) {
-          mapped.category = {
-            id: category.id,
-            name: category.name,
-            type: category.type as string,
-            color: category.color ?? undefined,
-            icon: category.icon ?? undefined,
-          };
+          mapped.category = mapCategoryRelation(category);
         }
+      }
+
+      if (t.splits) {
+        mapped.splits = mapSplitsWithCategories(t.splits, categoryMap);
       }
 
       if (t.assetId) {
@@ -429,6 +629,38 @@ export const getTransactionYearsApi = async (): Promise<number[]> => {
   return response.data;
 };
 
+const resolveGuestAttachmentUpdate = async (
+  currentUrl: string | null | undefined,
+  data: UpdateTransactionRequest,
+): Promise<string | null> => {
+  if (data.file) return fileToBase64(data.file);
+  if (data.attachmentUrl === null) return null;
+  return currentUrl ?? null;
+};
+
+const resolveGuestToAssetId = (
+  existingToAssetId: string | null | undefined,
+  dtoToAssetId: string | null | undefined,
+): string | null => {
+  if (dtoToAssetId === undefined) return existingToAssetId ?? null;
+  if (dtoToAssetId === "EXTERNAL" || !dtoToAssetId) return null;
+  return dtoToAssetId;
+};
+
+const resolveGuestAdjustmentAmount = async (
+  updated: LocalTransaction,
+  dtoAmount: number | undefined,
+): Promise<number> => {
+  if (
+    updated.type !== ("ADJUSTMENT" as unknown as DexieTransactionType) ||
+    dtoAmount === undefined
+  ) {
+    return updated.amount;
+  }
+  const asset = await db.assets.get(updated.assetId);
+  return asset ? dtoAmount - Number(asset.balance) : updated.amount;
+};
+
 const updateGuestTransactionApi = async (
   id: string,
   data: UpdateTransactionRequest,
@@ -436,56 +668,52 @@ const updateGuestTransactionApi = async (
   const existing = await db.transactions.get(id);
   if (!existing) throw new Error("Transaction not found");
 
-  let attachmentUrl = existing.attachmentUrl;
-  if (data.file) attachmentUrl = await fileToBase64(data.file);
-  else if (data.attachmentUrl === null) attachmentUrl = null;
+  const nextType = (data.type ??
+    (existing.type as unknown as TransactionType)) as TransactionType;
+  const nextAmount = data.amount ?? existing.amount;
+  const { splits, isSplitAfterUpdate } = resolveUpdatedGuestSplits(
+    existing,
+    data,
+    nextType,
+    nextAmount,
+  );
 
-  let deletedAt = existing.deletedAt;
-  if (data.deletedAt !== undefined) {
-    deletedAt = data.deletedAt;
-  }
+  const attachmentUrl = await resolveGuestAttachmentUpdate(
+    existing.attachmentUrl,
+    data,
+  );
+  const deletedAt =
+    data.deletedAt === undefined ? existing.deletedAt : data.deletedAt;
+  const toAssetId = resolveGuestToAssetId(existing.toAssetId, data.toAssetId);
+  const resolvedCategoryId =
+    data.categoryId === undefined
+      ? existing.categoryId
+      : data.categoryId || null;
 
-  let toAssetId = existing.toAssetId;
-  if (data.toAssetId !== undefined) {
-    toAssetId =
-      data.toAssetId === "EXTERNAL" || !data.toAssetId ? null : data.toAssetId;
-  }
-
-  const updated = {
+  const updated: LocalTransaction = {
     ...existing,
-    type: (data.type as unknown as DexieTransactionType) ?? existing.type,
-    amount: data.amount ?? existing.amount,
+    type: nextType as unknown as DexieTransactionType,
+    amount: nextAmount,
     assetId: data.assetId ?? existing.assetId,
-    categoryId:
-      data.categoryId !== undefined
-        ? data.categoryId || null
-        : existing.categoryId,
+    categoryId: isSplitAfterUpdate ? null : resolvedCategoryId,
     toAssetId,
     date: data.transactionDate ?? existing.date,
     note: data.note ?? existing.note,
     attachmentUrl,
     deletedAt,
+    ...(splits !== undefined && { splits }),
     updatedAt: new Date().toISOString(),
     syncStatus: "pending" as const,
   };
 
-  const wasDeleted = !!existing.deletedAt;
-  const isDeleted = !!updated.deletedAt;
-
-  if (!wasDeleted) {
+  if (!existing.deletedAt) {
     await applyTransactionToAssets(existing, true);
   }
 
-  if (updated.type === ("ADJUSTMENT" as unknown as DexieTransactionType)) {
-    const asset = await db.assets.get(updated.assetId);
-    if (asset && data.amount !== undefined) {
-      updated.amount = data.amount - Number(asset.balance);
-    }
-  }
-
+  updated.amount = await resolveGuestAdjustmentAmount(updated, data.amount);
   await db.transactions.put(updated);
 
-  if (!isDeleted) {
+  if (!updated.deletedAt) {
     await applyTransactionToAssets(updated, false);
   }
 
@@ -507,16 +735,15 @@ const updateCloudTransactionApi = async (
   if (data.toAssetId !== undefined) {
     payload.toAssetId = data.toAssetId === "EXTERNAL" ? "" : data.toAssetId;
   }
-  if (data.categoryId !== undefined) payload.categoryId = data.categoryId;
+  if (data.categoryId !== undefined) payload.categoryId = data.categoryId ?? "";
   if (data.attachmentUrl === null) payload.attachmentUrl = "";
   if (data.deletedAt === null) payload.deletedAt = "null";
   else if (data.deletedAt) payload.deletedAt = data.deletedAt;
+  if (data.splits !== undefined) payload.splits = data.splits;
 
   if (data.file) {
     const formData = new FormData();
-    Object.entries(payload).forEach(([key, value]) => {
-      formData.append(key, String(value));
-    });
+    appendPayloadToFormData(formData, payload);
 
     const arrayBuffer = await data.file.arrayBuffer();
     const safeBlob = new Blob([arrayBuffer], { type: data.file.type });

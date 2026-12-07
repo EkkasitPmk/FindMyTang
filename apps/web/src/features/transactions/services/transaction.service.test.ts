@@ -1087,4 +1087,359 @@ describe("transaction.service", () => {
       await deleteTransactionApi("unknown-tx", true);
     });
   });
+
+  describe("split transactions (cloud and guest)", () => {
+    it("cloud createTransactionApi serializes splits in JSON and FormData", async () => {
+      isGuestMode = false;
+      const splits = [
+        { categoryId: "cat-1", amount: 500, note: "Lunch", displayOrder: 0 },
+        { categoryId: "cat-no-icon", amount: 350, displayOrder: 1 },
+      ];
+      mockHttpPost.mockResolvedValue({
+        data: {
+          id: "tx-cloud-split",
+          type: "EXPENSE",
+          amount: 850,
+          transactionDate: "2026-12-07T00:00:00.000Z",
+          assetId: "asset-1",
+          categoryId: null,
+          splits: [
+            {
+              id: "s1",
+              categoryId: "cat-1",
+              amount: 500,
+              note: "Lunch",
+              displayOrder: 0,
+              category: {
+                id: "cat-1",
+                name: "Food",
+                type: "EXPENSE",
+                color: null,
+                icon: null,
+              },
+            },
+            {
+              id: "s2",
+              categoryId: "cat-no-icon",
+              amount: 350,
+              note: null,
+              displayOrder: 1,
+            },
+          ],
+        },
+      });
+
+      const jsonRes = await createTransactionApi(
+        {
+          assetId: "asset-1",
+          amount: 850,
+          transactionDate: "2026-12-07T00:00:00.000Z",
+          splits,
+        },
+        "EXPENSE",
+      );
+      expect(jsonRes.splits).toHaveLength(2);
+      expect(mockHttpPost).toHaveBeenCalledWith(
+        "/transactions",
+        expect.objectContaining({ splits }),
+      );
+
+      const file = new File(["receipt"], "slip.jpg", { type: "image/jpeg" });
+      await createTransactionApi(
+        {
+          assetId: "asset-1",
+          amount: 850,
+          transactionDate: "2026-12-07T00:00:00.000Z",
+          splits,
+          file,
+        },
+        "EXPENSE",
+      );
+
+      const formDataArg = mockHttpPost.mock.calls[1][1] as FormData;
+      expect(formDataArg).toBeInstanceOf(FormData);
+      expect(formDataArg.get("splits")).toBe(JSON.stringify(splits));
+    });
+
+    it("cloud updateTransactionApi serializes splits and null categoryId safely in JSON and FormData", async () => {
+      isGuestMode = false;
+      mockHttpPatch.mockResolvedValue({
+        data: {
+          id: "tx-1",
+          type: "EXPENSE",
+          amount: 500,
+          transactionDate: "2026-12-07T00:00:00.000Z",
+          assetId: "asset-1",
+          categoryId: "cat-1",
+          splits: [],
+        },
+      });
+
+      await updateTransactionApi("tx-1", {
+        type: "EXPENSE",
+        assetId: "asset-1",
+        amount: 500,
+        transactionDate: "2026-12-07T00:00:00.000Z",
+        categoryId: null,
+        splits: [],
+      });
+
+      expect(mockHttpPatch).toHaveBeenCalledWith(
+        "/transactions/tx-1",
+        expect.objectContaining({
+          categoryId: "",
+          splits: [],
+        }),
+      );
+
+      const file = new File(["receipt"], "slip.jpg", { type: "image/jpeg" });
+      await updateTransactionApi("tx-1", {
+        type: "EXPENSE",
+        assetId: "asset-1",
+        amount: 500,
+        transactionDate: "2026-12-07T00:00:00.000Z",
+        categoryId: "cat-1",
+        splits: [],
+        file,
+      });
+
+      const formDataArg = mockHttpPatch.mock.calls[1][1] as FormData;
+      expect(formDataArg.get("splits")).toBe("[]");
+    });
+
+    it("guest mode creates, filters, searches, and updates split EXPENSE transactions", async () => {
+      isGuestMode = true;
+
+      const created = await createTransactionApi(
+        {
+          assetId: "asset-1",
+          amount: 850,
+          note: "Tops Market",
+          transactionDate: "2026-12-07T10:00:00.000Z",
+          splits: [
+            { categoryId: "cat-1", amount: 300, note: "Bento" },
+            { categoryId: "cat-1", amount: 200, note: "Coffee" },
+            { categoryId: "cat-no-icon", amount: 350, note: "Tissue" },
+          ],
+        },
+        "EXPENSE",
+      );
+
+      expect(created.categoryId).toBeNull();
+      expect(created.splits).toHaveLength(3);
+      expect(created.splits?.[0].category?.name).toBe("Food");
+      expect(created.splits?.[2].category?.name).toBe("Miscellaneous");
+      expect(mockAssets[0].balance).toBe(150);
+
+      // Filter by split category
+      const byCategory = await getTransactionsApi({
+        categoryId: "cat-no-icon",
+      });
+      expect(byCategory.items).toHaveLength(1);
+      expect(byCategory.items[0].id).toBe(created.id);
+      expect(byCategory.items[0].splits).toHaveLength(3);
+
+      // Search by split note, split category name, and split sub-amount
+      const bySplitNote = await getTransactionsApi({ searchKeyword: "tissue" });
+      expect(bySplitNote.items.map((i) => i.id)).toEqual([created.id]);
+
+      const bySplitCategory = await getTransactionsApi({
+        searchKeyword: "miscellaneous",
+      });
+      expect(bySplitCategory.items.map((i) => i.id)).toEqual([created.id]);
+
+      const bySplitAmount = await getTransactionsApi({ searchKeyword: "350" });
+      expect(bySplitAmount.items.map((i) => i.id)).toEqual([created.id]);
+
+      // Reject changing amount/type/categoryId without splits
+      await expect(
+        updateTransactionApi(created.id, {
+          type: "EXPENSE",
+          assetId: "asset-1",
+          amount: 900,
+          transactionDate: "2026-12-07T10:00:00.000Z",
+        }),
+      ).rejects.toThrow(/without providing updated splits/i);
+
+      await expect(
+        updateTransactionApi(created.id, {
+          type: "INCOME",
+          assetId: "asset-1",
+          amount: 850,
+          transactionDate: "2026-12-07T10:00:00.000Z",
+        }),
+      ).rejects.toThrow(/without clearing splits/i);
+
+      await expect(
+        updateTransactionApi(created.id, {
+          type: "EXPENSE",
+          assetId: "asset-1",
+          amount: 850,
+          categoryId: "cat-1",
+          transactionDate: "2026-12-07T10:00:00.000Z",
+        }),
+      ).rejects.toThrow(/without clearing splits/i);
+
+      await expect(
+        updateTransactionApi(created.id, {
+          type: "EXPENSE",
+          assetId: "asset-1",
+          amount: 500,
+          splits: [],
+          transactionDate: "2026-12-07T10:00:00.000Z",
+        }),
+      ).rejects.toThrow(/Category is required/i);
+
+      // Update splits directly (split -> split)
+      const replacedSplits = await updateTransactionApi(created.id, {
+        type: "EXPENSE",
+        assetId: "asset-1",
+        amount: 600,
+        splits: [
+          { categoryId: "cat-1", amount: 400, note: "Dinner" },
+          { categoryId: "cat-no-icon", amount: 200 },
+        ],
+        transactionDate: "2026-12-07T10:00:00.000Z",
+      });
+      expect(replacedSplits.amount).toBe(600);
+      expect(replacedSplits.splits).toHaveLength(2);
+      expect(mockAssets[0].balance).toBe(400);
+
+      // Metadata-only update preserves splits
+      const editedNote = await updateTransactionApi(created.id, {
+        type: "EXPENSE",
+        assetId: "asset-1",
+        amount: 600,
+        note: "Tops Central",
+        transactionDate: "2026-12-07T10:00:00.000Z",
+      });
+      expect(editedNote.note).toBe("Tops Central");
+      expect(editedNote.splits).toHaveLength(2);
+      expect(mockAssets[0].balance).toBe(400);
+
+      // Search non-matching split & hydrate splits with null/missing categoryId
+      const createdWithNullCatSplit = mockTransactions.find(
+        (t) => t.id === created.id,
+      );
+      if (createdWithNullCatSplit?.splits?.[1]) {
+        createdWithNullCatSplit.splits[1].categoryId = null;
+      }
+      const noMatch = await getTransactionsApi({ searchKeyword: "zzz-nope" });
+      expect(noMatch.items).toHaveLength(0);
+
+      if (createdWithNullCatSplit?.splits?.[0]) {
+        createdWithNullCatSplit.splits[0].categoryId = "missing-cat-id";
+      }
+      const hydrated = await getTransactionApi(created.id);
+      expect(hydrated.splits?.[0].category).toBeUndefined();
+      expect(hydrated.splits?.[1].categoryId).toBeNull();
+
+      // Convert split back to single category
+      const converted = await updateTransactionApi(created.id, {
+        type: "EXPENSE",
+        assetId: "asset-1",
+        amount: 500,
+        categoryId: "cat-1",
+        splits: [],
+        transactionDate: "2026-12-07T10:00:00.000Z",
+      });
+      expect(converted.categoryId).toBe("cat-1");
+      expect(converted.splits).toEqual([]);
+      expect(mockAssets[0].balance).toBe(500);
+    });
+
+    it("guest mode rejects invalid split inputs before saving", async () => {
+      isGuestMode = true;
+
+      await expect(
+        createTransactionApi(
+          {
+            assetId: "asset-1",
+            amount: 500,
+            transactionDate: "2026-12-07T00:00:00.000Z",
+            splits: [
+              { categoryId: "cat-1", amount: 300 },
+              { categoryId: "cat-no-icon", amount: 200 },
+            ],
+          } as Parameters<typeof createTransactionApi>[0],
+          "INCOME",
+        ),
+      ).rejects.toThrow(/only supported for EXPENSE/i);
+
+      await expect(
+        createTransactionApi(
+          {
+            assetId: "asset-1",
+            amount: 500,
+            transactionDate: "2026-12-07T00:00:00.000Z",
+            splits: [{ categoryId: "cat-1", amount: 500 }],
+          },
+          "EXPENSE",
+        ),
+      ).rejects.toThrow(/at least 2 items/i);
+
+      await expect(
+        createTransactionApi(
+          {
+            assetId: "asset-1",
+            amount: 510,
+            transactionDate: "2026-12-07T00:00:00.000Z",
+            splits: Array.from({ length: 51 }, () => ({
+              categoryId: "cat-1",
+              amount: 10,
+            })),
+          },
+          "EXPENSE",
+        ),
+      ).rejects.toThrow(/cannot exceed 50 items/i);
+
+      await expect(
+        createTransactionApi(
+          {
+            assetId: "asset-1",
+            amount: 500,
+            transactionDate: "2026-12-07T00:00:00.000Z",
+            splits: [
+              { categoryId: "", amount: 300 },
+              { categoryId: "cat-1", amount: 200 },
+            ],
+          },
+          "EXPENSE",
+        ),
+      ).rejects.toThrow(/must have a category/i);
+
+      await expect(
+        createTransactionApi(
+          {
+            assetId: "asset-1",
+            amount: 500,
+            transactionDate: "2026-12-07T00:00:00.000Z",
+            splits: [
+              { categoryId: "cat-1", amount: 500 },
+              { categoryId: "cat-no-icon", amount: 0 },
+            ],
+          },
+          "EXPENSE",
+        ),
+      ).rejects.toThrow(/greater than 0/i);
+
+      await expect(
+        createTransactionApi(
+          {
+            assetId: "asset-1",
+            amount: 500,
+            transactionDate: "2026-12-07T00:00:00.000Z",
+            splits: [
+              { categoryId: "cat-1", amount: 300 },
+              { categoryId: "cat-no-icon", amount: 150 },
+            ],
+          },
+          "EXPENSE",
+        ),
+      ).rejects.toThrow(/equal the transaction total/i);
+
+      expect(mockTransactions).toHaveLength(0);
+      expect(mockAssets[0].balance).toBe(1000);
+    });
+  });
 });

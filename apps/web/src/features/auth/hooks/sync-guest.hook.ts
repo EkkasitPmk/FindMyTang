@@ -49,18 +49,31 @@ export const useSyncGuestMutation = () => {
           isSystem: cat.isSystem,
           deletedAt: cat.deletedAt,
         })),
-        transactions: transactions.map((tx) => ({
-          localId: tx.id,
-          localAssetId: tx.assetId,
-          localToAssetId: tx.toAssetId || undefined,
-          localCategoryId: tx.categoryId || undefined,
-          type: tx.type as unknown as TransactionType,
-          amount: tx.amount,
-          note: tx.note || undefined,
-          date: tx.date,
-          attachmentUrl: tx.attachmentUrl || undefined,
-          deletedAt: tx.deletedAt,
-        })),
+        transactions: transactions.map((tx) => {
+          const hasSplits = Boolean(tx.splits && tx.splits.length > 0);
+          return {
+            localId: tx.id,
+            localAssetId: tx.assetId,
+            localToAssetId: tx.toAssetId || undefined,
+            localCategoryId: hasSplits ? undefined : tx.categoryId || undefined,
+            type: tx.type as unknown as TransactionType,
+            amount: tx.amount,
+            note: tx.note || undefined,
+            date: tx.date,
+            attachmentUrl: tx.attachmentUrl || undefined,
+            deletedAt: tx.deletedAt,
+            ...(hasSplits
+              ? {
+                  splits: tx.splits!.map((split, index) => ({
+                    localCategoryId: split.categoryId ?? null,
+                    amount: split.amount,
+                    note: split.note || undefined,
+                    displayOrder: split.displayOrder ?? index,
+                  })),
+                }
+              : {}),
+          };
+        }),
       };
 
       return authService.syncGuest(requestData);

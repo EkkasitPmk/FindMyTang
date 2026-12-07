@@ -4,6 +4,7 @@ import { useGuestStore } from "@/shared/lib/storages/guest.storage";
 import {
   db,
   CategoryType as DexieCategoryType,
+  type LocalTransaction,
 } from "@/shared/lib/storages/dexie.storage";
 import { v4 as uuidv4 } from "uuid";
 import {
@@ -91,6 +92,36 @@ export const restoreCategoryApi = async (
   return categoryResponseSchema.parse(response.data);
 };
 
+const unlinkTransactionCategory = (
+  tx: LocalTransaction,
+  categoryId: string,
+): LocalTransaction => {
+  const updatedSplits = tx.splits?.map((split) =>
+    split.categoryId === categoryId ? { ...split, categoryId: null } : split,
+  );
+  return {
+    ...tx,
+    categoryId: tx.categoryId === categoryId ? null : tx.categoryId,
+    ...(updatedSplits ? { splits: updatedSplits } : {}),
+  };
+};
+
+const unlinkDeletedGuestCategory = async (categoryId: string) => {
+  const linkedTransactions = await db.transactions
+    .filter(
+      (t) =>
+        t.categoryId === categoryId ||
+        Boolean(t.splits?.some((split) => split.categoryId === categoryId)),
+    )
+    .toArray();
+
+  await Promise.all(
+    linkedTransactions.map((tx) =>
+      db.transactions.put(unlinkTransactionCategory(tx, categoryId)),
+    ),
+  );
+};
+
 export const deleteCategory = async (
   id: string,
   isHardDelete = false,
@@ -100,14 +131,7 @@ export const deleteCategory = async (
     if (!existing) throw new Error("Category not found");
 
     if (isHardDelete) {
-      // Disassociate transactions in Dexie
-      const linkedTransactions = await db.transactions
-        .filter((t) => t.categoryId === id)
-        .toArray();
-      for (const tx of linkedTransactions) {
-        tx.categoryId = null as unknown as string;
-        await db.transactions.put(tx);
-      }
+      await unlinkDeletedGuestCategory(id);
       await db.categories.delete(id);
       return categoryResponseSchema.parse({
         ...existing,
@@ -132,15 +156,21 @@ export const reorderCategoriesApi = async (
 ): Promise<ReorderCategoryResponse> => {
   if (useGuestStore.getState().isGuest) {
     await db.transaction("rw", db.categories, async () => {
-      for (let i = 0; i < ids.length; i++) {
-        const cat = await db.categories.get(ids[i]);
-        if (cat) {
-          cat.displayOrder = i + 1;
-          cat.updatedAt = new Date().toISOString();
-          cat.syncStatus = "pending";
-          await db.categories.put(cat);
-        }
-      }
+      const fetched = await Promise.all(ids.map((id) => db.categories.get(id)));
+      const now = new Date().toISOString();
+      const updated = fetched
+        .map((cat, index) =>
+          cat
+            ? {
+                ...cat,
+                displayOrder: index + 1,
+                updatedAt: now,
+                syncStatus: "pending" as const,
+              }
+            : null,
+        )
+        .filter((cat): cat is NonNullable<typeof cat> => cat !== null);
+      await Promise.all(updated.map((cat) => db.categories.put(cat)));
     });
     return reorderCategoryResponseSchema.parse({ success: true });
   }
