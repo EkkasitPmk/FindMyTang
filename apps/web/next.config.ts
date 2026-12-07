@@ -11,6 +11,10 @@ const devConfig: Partial<NextConfig> =
     : {};
 
 const nextConfig: NextConfig = {
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
   turbopack: {
     root: path.resolve(__dirname, "../../"),
   },
