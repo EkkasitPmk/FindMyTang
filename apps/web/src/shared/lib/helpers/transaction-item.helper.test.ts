@@ -3,6 +3,9 @@ import {
   getAmountDisplayConfig,
   getTransferDetails,
   getDisplayTitle,
+  getDisplaySubtitle,
+  getOrderedSplits,
+  getPrimarySplitCategory,
   getTimeDisplay,
   getTimeOnly,
 } from "./transaction-item.helper";
@@ -194,6 +197,272 @@ describe("transaction-item.helper", () => {
         note: "",
       } as unknown as TransactionResponse;
       expect(getDisplayTitle(withTypeOnly)).toBe("EXPENSE");
+    });
+
+    it("formats split transaction titles for multiple categories, same category, mixed uncategorized, and all uncategorized", () => {
+      const mockT = (key: string) => {
+        const map: Record<string, string> = {
+          splitCategoryPlusMore: "{category} +{count} หมวดหมู่",
+          splitSameCategoryItems: "{category} ({count} รายการ)",
+          splitUncategorizedItems: "ไม่ระบุหมวดหมู่ ({count} รายการ)",
+        };
+        return map[key] ?? key;
+      };
+
+      const multiCatTx = {
+        type: "EXPENSE",
+        splits: [
+          {
+            id: "s2",
+            amount: 350,
+            displayOrder: 2,
+            category: { id: "c2", name: "Household" },
+          },
+          {
+            id: "s0",
+            amount: 300,
+            displayOrder: 0,
+            category: { id: "c1", name: "Food" },
+          },
+          {
+            id: "s1",
+            amount: 200,
+            displayOrder: 1,
+            category: { id: "c1", name: "Food" },
+          },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getDisplayTitle(multiCatTx, mockT)).toBe("Food +1 หมวดหมู่");
+      expect(getDisplayTitle(multiCatTx)).toBe("Food +1 more");
+
+      const sameCatTx = {
+        type: "EXPENSE",
+        splits: [
+          {
+            id: "s0",
+            amount: 100,
+            displayOrder: 0,
+            category: { id: "c1", name: "Food" },
+          },
+          {
+            id: "s1",
+            amount: 50,
+            displayOrder: 1,
+            category: { id: "c1", name: "Food" },
+          },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getDisplayTitle(sameCatTx, mockT)).toBe("Food (2 รายการ)");
+      expect(getDisplayTitle(sameCatTx)).toBe("Food (2 items)");
+
+      const mixedUncategorizedTx = {
+        type: "EXPENSE",
+        splits: [
+          {
+            id: "s0",
+            amount: 100,
+            displayOrder: 0,
+            category: { id: "c1", name: "Food" },
+          },
+          { id: "s1", amount: 50, displayOrder: 1, category: null },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getDisplayTitle(mixedUncategorizedTx, mockT)).toBe(
+        "Food +1 หมวดหมู่",
+      );
+
+      const allUncategorizedTx = {
+        type: "EXPENSE",
+        splits: [
+          { id: "s0", amount: 100, displayOrder: 0, category: null },
+          { id: "s1", amount: 50, displayOrder: 1, category: null },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getDisplayTitle(allUncategorizedTx, mockT)).toBe(
+        "ไม่ระบุหมวดหมู่ (2 รายการ)",
+      );
+      expect(getDisplayTitle(allUncategorizedTx)).toBe(
+        "Uncategorized (2 items)",
+      );
+    });
+  });
+
+  describe("getOrderedSplits, getPrimarySplitCategory, and getDisplaySubtitle", () => {
+    it("returns ordered splits and primary category or empty/null for non-splits", () => {
+      const normalTx = { type: "EXPENSE" } as unknown as TransactionResponse;
+      expect(getOrderedSplits(normalTx)).toEqual([]);
+      expect(getPrimarySplitCategory(normalTx)).toBeNull();
+
+      const splitTx = {
+        type: "EXPENSE",
+        splits: [
+          {
+            id: "s2",
+            amount: 200,
+            displayOrder: 2,
+            category: { id: "c2", name: "Drinks" },
+          },
+          { id: "s1", amount: 100, displayOrder: 1, category: null },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getOrderedSplits(splitTx).map((s) => s.id)).toEqual(["s1", "s2"]);
+      expect(getPrimarySplitCategory(splitTx)).toEqual({
+        id: "c2",
+        name: "Drinks",
+      });
+
+      const uncategorizedSplits = {
+        type: "EXPENSE",
+        splits: [
+          { id: "s1", amount: 100, displayOrder: 0, category: null },
+          { id: "s2", amount: 200, displayOrder: 1, category: null },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getPrimarySplitCategory(uncategorizedSplits)).toBeNull();
+    });
+
+    it("resolves subtitles for parent note, external transfer, multi-category splits, same-category notes, mixed uncategorized, and empty splits", () => {
+      const mockT = (key: string) => {
+        if (key === "externalAccount") return "บัญชีภายนอก";
+        if (key === "uncategorized") return "ไม่ระบุหมวดหมู่";
+        return key;
+      };
+
+      expect(
+        getDisplaySubtitle({
+          type: "EXPENSE",
+          note: "7-Eleven",
+        } as unknown as TransactionResponse),
+      ).toBe("7-Eleven");
+
+      const extTransfer = {
+        type: "TRANSFER",
+        toAssetId: null,
+        note: "",
+      } as unknown as TransactionResponse;
+      expect(getDisplaySubtitle(extTransfer, mockT)).toBe("บัญชีภายนอก");
+      expect(getDisplaySubtitle(extTransfer)).toBe("External Account");
+
+      expect(
+        getDisplaySubtitle({
+          type: "EXPENSE",
+          note: "   ",
+        } as unknown as TransactionResponse),
+      ).toBeNull();
+
+      const multiCatTx = {
+        type: "EXPENSE",
+        note: "",
+        splits: [
+          {
+            id: "s1",
+            amount: 100,
+            displayOrder: 0,
+            category: { id: "c1", name: "Food" },
+          },
+          {
+            id: "s2",
+            amount: 200,
+            displayOrder: 1,
+            category: { id: "c2", name: "Household" },
+          },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getDisplaySubtitle(multiCatTx, mockT)).toBe("Food, Household");
+
+      const multiCatWithUncatTx = {
+        type: "EXPENSE",
+        note: "",
+        splits: [
+          {
+            id: "s1",
+            amount: 100,
+            displayOrder: 0,
+            category: { id: "c1", name: "Food" },
+          },
+          {
+            id: "s2",
+            amount: 200,
+            displayOrder: 1,
+            category: { id: "c2", name: "Household" },
+          },
+          { id: "s3", amount: 50, displayOrder: 2, category: null },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getDisplaySubtitle(multiCatWithUncatTx, mockT)).toBe(
+        "Food, Household, ไม่ระบุหมวดหมู่",
+      );
+      expect(getDisplaySubtitle(multiCatWithUncatTx)).toBe(
+        "Food, Household, Uncategorized",
+      );
+
+      const sameCatWithNotesTx = {
+        type: "EXPENSE",
+        note: "",
+        splits: [
+          {
+            id: "s1",
+            amount: 100,
+            displayOrder: 0,
+            note: "Noodles",
+            category: { id: "c1", name: "Food" },
+          },
+          {
+            id: "s2",
+            amount: 50,
+            displayOrder: 1,
+            note: "Coffee",
+            category: { id: "c1", name: "Food" },
+          },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getDisplaySubtitle(sameCatWithNotesTx, mockT)).toBe(
+        "Noodles, Coffee",
+      );
+
+      const oneCatPlusUncatNoNotes = {
+        type: "EXPENSE",
+        note: "",
+        splits: [
+          {
+            id: "s1",
+            amount: 100,
+            displayOrder: 0,
+            note: "",
+            category: { id: "c1", name: "Food" },
+          },
+          {
+            id: "s2",
+            amount: 50,
+            displayOrder: 1,
+            note: null,
+            category: null,
+          },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getDisplaySubtitle(oneCatPlusUncatNoNotes, mockT)).toBe(
+        "Food, ไม่ระบุหมวดหมู่",
+      );
+
+      const sameCatNoNotes = {
+        type: "EXPENSE",
+        note: "",
+        splits: [
+          {
+            id: "s1",
+            amount: 100,
+            displayOrder: 0,
+            category: { id: "c1", name: "Food" },
+          },
+          {
+            id: "s2",
+            amount: 50,
+            displayOrder: 1,
+            category: { id: "c1", name: "Food" },
+          },
+        ],
+      } as unknown as TransactionResponse;
+      expect(getDisplaySubtitle(sameCatNoNotes, mockT)).toBeNull();
     });
   });
 

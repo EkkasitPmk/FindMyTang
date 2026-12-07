@@ -11,8 +11,25 @@ export const transactionCategorySchema = z.object({
   id: z.string(),
   name: z.string(),
   type: z.string(),
-  color: z.string().optional(),
-  icon: z.string().optional(),
+  color: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((val) => val ?? undefined),
+  icon: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((val) => val ?? undefined),
+});
+
+export const transactionSplitSchema = z.object({
+  id: z.string(),
+  categoryId: z.string().nullable().optional(),
+  amount: z.number(),
+  note: z.string().nullable().optional(),
+  displayOrder: z.number(),
+  category: transactionCategorySchema.nullable().optional(),
 });
 
 export const transactionResponseSchema = z.object({
@@ -28,6 +45,7 @@ export const transactionResponseSchema = z.object({
   asset: transactionAssetSchema.optional(),
   toAsset: transactionAssetSchema.nullable().optional(),
   category: transactionCategorySchema.optional(),
+  splits: z.array(transactionSplitSchema).optional(),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
   deletedAt: z.string().nullable().optional(),
@@ -47,6 +65,7 @@ export const paginatedTransactionResponseSchema = z.object({
   }),
 });
 
+export type TransactionSplitResponse = z.infer<typeof transactionSplitSchema>;
 export type TransactionResponse = z.infer<typeof transactionResponseSchema>;
 export type PaginatedTransactionResponse = z.infer<
   typeof paginatedTransactionResponseSchema

@@ -280,13 +280,46 @@ describe("category.service", () => {
       );
     });
 
-    it("hard deletes a category and unlinks linked transactions in guest mode", async () => {
+    it("hard deletes a category and unlinks linked transactions and splits in guest mode", async () => {
+      mockTransactions.push({
+        id: "tx-split-1",
+        amount: 850,
+        type: TransactionType.EXPENSE,
+        assetId: "asset-1",
+        categoryId: null,
+        date: "2026-01-02T00:00:00.000Z",
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        splits: [
+          {
+            id: "s-1",
+            categoryId: "cat-1",
+            amount: 500,
+            note: "Food",
+            displayOrder: 0,
+          },
+          {
+            id: "s-2",
+            categoryId: "cat-2",
+            amount: 350,
+            note: "Other",
+            displayOrder: 1,
+          },
+        ],
+      });
+
       const hardDeleted = await deleteCategory("cat-1", true);
       expect(hardDeleted.id).toBe("cat-1");
       expect(mockCategories.find((c) => c.id === "cat-1")).toBeUndefined();
       expect(
         mockTransactions.find((t) => t.id === "tx-1")?.categoryId,
       ).toBeNull();
+
+      const updatedSplitTx = mockTransactions.find(
+        (t) => t.id === "tx-split-1",
+      );
+      expect(updatedSplitTx?.splits?.[0].categoryId).toBeNull();
+      expect(updatedSplitTx?.splits?.[1].categoryId).toBe("cat-2");
     });
 
     it("reorders categories in guest mode and ignores unknown category ids", async () => {

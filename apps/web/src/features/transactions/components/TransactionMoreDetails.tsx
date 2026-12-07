@@ -44,7 +44,6 @@ interface TransactionMoreDetailsProps {
   noteValue: string;
   onNoteChange: (value: string) => void;
   notePlaceholder?: string;
-  isExternalTransfer?: boolean;
   isLoadingTx?: boolean;
   isLoadingAttachment?: boolean;
 }
@@ -71,7 +70,6 @@ export default function TransactionMoreDetails({
   noteValue,
   onNoteChange,
   notePlaceholder,
-  isExternalTransfer,
   isLoadingTx,
   isLoadingAttachment,
 }: Readonly<TransactionMoreDetailsProps>) {
@@ -167,7 +165,7 @@ export default function TransactionMoreDetails({
       <div
         className={cn(
           "flex items-center justify-center",
-          isExternalTransfer && !isMoreDetailsOpen && "mb-2",
+          !isMoreDetailsOpen && "mb-2",
         )}
       >
         <Button
@@ -186,7 +184,6 @@ export default function TransactionMoreDetails({
           />
         </Button>
       </div>
-
       {isMoreDetailsOpen && (
         <section className="space-y-1 px-4 lg:px-0">
           <p className="text-sm text-secondary-text font-semibold">

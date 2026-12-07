@@ -1,5 +1,7 @@
 import { ApiProperty } from "@nestjs/swagger";
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDateString,
   IsEnum,
   IsNotEmpty,
@@ -7,9 +9,15 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  ValidateNested,
 } from "class-validator";
 import { TransactionType } from "@prisma/client";
-import { Transform } from "class-transformer";
+import { Transform, Type } from "class-transformer";
+import {
+  CreateTransactionSplitDto,
+  MAX_TRANSACTION_SPLITS,
+  transformTransactionSplits,
+} from "./transaction-split.dto";
 
 export class CreateTransactionDto {
   @ApiProperty({
@@ -99,4 +107,18 @@ export class CreateTransactionDto {
   @IsString()
   @IsOptional()
   attachmentUrl?: string;
+
+  @ApiProperty({
+    description:
+      "Optional itemized splits for EXPENSE transactions (2-50 items summing to amount; accepts JSON string in multipart/form-data)",
+    required: false,
+    type: [CreateTransactionSplitDto],
+  })
+  @IsOptional()
+  @Transform(({ value }) => transformTransactionSplits(value))
+  @IsArray()
+  @ArrayMaxSize(MAX_TRANSACTION_SPLITS)
+  @ValidateNested({ each: true })
+  @Type(() => CreateTransactionSplitDto)
+  splits?: CreateTransactionSplitDto[];
 }

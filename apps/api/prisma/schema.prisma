@@ -72,8 +72,9 @@ model Category {
   deletedAt    DateTime?
   isSystem     Boolean       @default(false)
   displayOrder Int           @default(0)
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  transactions Transaction[]
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions      Transaction[]
+  transactionSplits TransactionSplit[]
   recurringExpenses RecurringExpense[]
 
   @@index([userId])
@@ -95,10 +96,11 @@ model Transaction {
   deletedAt     DateTime?
   toAssetId     String?
   attachmentUrl String?
-  asset         Asset           @relation("AssetToTransaction", fields: [assetId], references: [id], onDelete: Cascade)
-  category      Category?       @relation(fields: [categoryId], references: [id])
-  toAsset       Asset?          @relation("ToAssetToTransaction", fields: [toAssetId], references: [id])
-  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset         Asset              @relation("AssetToTransaction", fields: [assetId], references: [id], onDelete: Cascade)
+  category      Category?          @relation(fields: [categoryId], references: [id])
+  toAsset       Asset?             @relation("ToAssetToTransaction", fields: [toAssetId], references: [id])
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  splits        TransactionSplit[]
 
   @@index([userId])
   @@index([assetId])
@@ -106,6 +108,23 @@ model Transaction {
   @@index([date])
   @@index([userId, date(sort: Desc)])
   @@index([userId, deletedAt])
+}
+
+model TransactionSplit {
+  id            String      @id @default(uuid())
+  transactionId String
+  categoryId    String?
+  amount        Decimal
+  note          String?
+  displayOrder  Int         @default(0)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  category      Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([transactionId])
+  @@index([categoryId])
 }
 
 enum AssetType {

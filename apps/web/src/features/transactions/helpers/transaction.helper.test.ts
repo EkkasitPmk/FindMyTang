@@ -480,6 +480,152 @@ describe("transaction.helper", () => {
       expect(getRecentCategoryIds("EXPENSE")).toEqual([]);
       expect(getRecentCategoryIds("INCOME")).toEqual([]);
     });
+
+    it("submits valid split EXPENSE with categoryId omitted and saves unique recent split categories", () => {
+      window.localStorage.clear();
+      const splitTranslate = vi.fn((key: TranslationKey) => key);
+
+      submitTransaction({
+        transactionType: "EXPENSE",
+        data: {
+          amount: 500,
+          note: "7-Eleven",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+          categoryId: "stale-cat",
+        },
+        isSplitMode: true,
+        splitRows: [
+          {
+            id: "r1",
+            categoryId: "cat-food",
+            amountDigits: "30000",
+            note: "Meal",
+          },
+          { id: "r2", categoryId: "cat-home", amountDigits: "20000", note: "" },
+        ],
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: splitTranslate,
+      });
+
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(mockCreateMutate).toHaveBeenCalledWith({
+        type: "EXPENSE",
+        data: {
+          amount: 500,
+          note: "7-Eleven",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+          toAssetId: undefined,
+          categoryId: undefined,
+          file: undefined,
+          splits: [
+            {
+              categoryId: "cat-food",
+              amount: 300,
+              note: "Meal",
+              displayOrder: 0,
+            },
+            { categoryId: "cat-home", amount: 200, displayOrder: 1 },
+          ],
+        },
+      });
+      expect(getRecentCategoryIds("EXPENSE")).toEqual(["cat-food", "cat-home"]);
+    });
+
+    it("rejects invalid split EXPENSE and replaces {max} placeholder in toast message", () => {
+      const splitTranslate = vi.fn((key: TranslationKey) =>
+        key === "errSplitMaxItems" ? "Max {max} items" : key,
+      );
+
+      submitTransaction({
+        transactionType: "EXPENSE",
+        data: {
+          amount: 500,
+          note: "",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+        },
+        isSplitMode: true,
+        splitRows: Array.from({ length: 51 }, (_, i) => ({
+          id: `${i}`,
+          categoryId: "cat-1",
+          amountDigits: "1000",
+          note: "",
+        })),
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: splitTranslate,
+      });
+
+      expect(mockToastError).toHaveBeenCalledWith("Max 50 items");
+      expect(mockCreateMutate).not.toHaveBeenCalled();
+    });
+
+    it("updates existing split EXPENSE with new splits and clears splits when exiting split mode", () => {
+      submitTransaction({
+        transactionType: "EXPENSE",
+        data: {
+          amount: 500,
+          note: "Updated receipt",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+        },
+        editId: "tx-split-1",
+        isSplitMode: true,
+        hadExistingSplits: true,
+        splitRows: [
+          { id: "r1", categoryId: "cat-1", amountDigits: "25000", note: "" },
+          { id: "r2", categoryId: "cat-2", amountDigits: "25000", note: "" },
+        ],
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: mockTranslate,
+      });
+
+      expect(mockUpdateMutate).toHaveBeenCalledWith({
+        id: "tx-split-1",
+        data: expect.objectContaining({
+          categoryId: null,
+          splits: [
+            { categoryId: "cat-1", amount: 250, displayOrder: 0 },
+            { categoryId: "cat-2", amount: 250, displayOrder: 1 },
+          ],
+        }),
+      });
+
+      mockUpdateMutate.mockClear();
+
+      submitTransaction({
+        transactionType: "EXPENSE",
+        data: {
+          amount: 500,
+          note: "Collapsed",
+          transactionDate: "2026-07-08T00:00:00.000Z",
+          assetId: "asset-1",
+          categoryId: "cat-1",
+        },
+        editId: "tx-split-1",
+        isSplitMode: false,
+        hadExistingSplits: true,
+        createTransaction: mockCreateTransaction,
+        updateTransaction: mockUpdateTransaction,
+        toast: mockToast,
+        t: mockTranslate,
+      });
+
+      expect(mockUpdateMutate).toHaveBeenCalledWith({
+        id: "tx-split-1",
+        data: expect.objectContaining({
+          categoryId: "cat-1",
+          splits: [],
+        }),
+      });
+    });
   });
 
   describe("resolveDefaultTransactionType", () => {
@@ -677,6 +823,11 @@ describe("transaction.helper", () => {
         { label: "expense", value: "EXPENSE" },
         { label: "income", value: "INCOME" },
       ]);
+    });
+
+    it("locks edit tabs to EXPENSE while in split mode", () => {
+      const opts = getTransactionTypeOptions("tx-1", "EXPENSE", (k) => k, true);
+      expect(opts).toEqual([{ label: "expense", value: "EXPENSE" }]);
     });
 
     it("falls through to all options when editId exists but existingType is unknown/undefined", () => {

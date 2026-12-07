@@ -14,6 +14,7 @@ interface UseTransactionFormSyncParams {
   watchAssetId: string | undefined;
   activeAssetToId: string | null;
   watchToAssetId: string | undefined;
+  isSplitMode?: boolean;
   setValue: UseFormSetValue<CreateTransactionFormValues>;
 }
 
@@ -25,12 +26,14 @@ export const useTransactionFormSync = ({
   watchAssetId,
   activeAssetToId,
   watchToAssetId,
+  isSplitMode = false,
   setValue,
 }: UseTransactionFormSyncParams) => {
   useEffect(() => {
     const isCategoryType =
       transactionType === "EXPENSE" || transactionType === "INCOME";
     if (
+      !isSplitMode &&
       activeCategoryId &&
       activeCategoryId !== watchCategoryId &&
       isCategoryType
@@ -40,7 +43,13 @@ export const useTransactionFormSync = ({
         shouldTouch: false,
       });
     }
-  }, [activeCategoryId, watchCategoryId, setValue, transactionType]);
+  }, [
+    activeCategoryId,
+    watchCategoryId,
+    setValue,
+    transactionType,
+    isSplitMode,
+  ]);
 
   useEffect(() => {
     if (activeAssetId && activeAssetId !== watchAssetId) {
@@ -83,6 +92,7 @@ interface UseTransactionInitializationParams {
     typeParam: string | null,
   ) => TransactionType;
   convertAmountToDigits: (amount: number) => string;
+  onHydrateSplits?: (existingTx: TransactionResponse | undefined) => void;
 }
 
 export const useTransactionInitialization = ({
@@ -99,6 +109,7 @@ export const useTransactionInitialization = ({
   resolveDefaultTransactionType,
   convertAmountToDigits,
   setFile,
+  onHydrateSplits,
 }: UseTransactionInitializationParams) => {
   useEffect(() => {
     if (existingTx && existingTx.id !== prevTxId) {
@@ -107,6 +118,7 @@ export const useTransactionInitialization = ({
       setAmountDigits(convertAmountToDigits(existingTx.amount));
       setDisplayMonth(new Date(existingTx.transactionDate));
       setRemovedAttachment(false);
+      onHydrateSplits?.(existingTx);
     } else if (!existingTx && prevTxId !== null) {
       setPrevTxId(null);
       setAmountDigits("");
@@ -114,6 +126,7 @@ export const useTransactionInitialization = ({
       setFile(null);
       setTransactionType(resolveDefaultTransactionType(undefined, typeParam));
       setPrevTypeParam(typeParam);
+      onHydrateSplits?.(undefined);
     } else if (!existingTx && typeParam !== prevTypeParam) {
       setPrevTypeParam(typeParam);
       setTransactionType(resolveDefaultTransactionType(undefined, typeParam));
@@ -132,5 +145,6 @@ export const useTransactionInitialization = ({
     setPrevTypeParam,
     resolveDefaultTransactionType,
     convertAmountToDigits,
+    onHydrateSplits,
   ]);
 };

@@ -1,20 +1,26 @@
 import { ApiProperty, OmitType } from "@nestjs/swagger";
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
+  IsPositive,
   IsString,
+  MaxLength,
+  Min,
   ValidateNested,
 } from "class-validator";
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import { RecurringCycle, RecurringStatus } from "@prisma/client";
 import { CreateAssetDto } from "../../asset/dto/create-asset.dto";
 import { CreateCategoryDto } from "../../category/dto/create-category.dto";
 import { CreateTransactionDto } from "../../transaction/dto/create-transaction.dto";
+import { MAX_TRANSACTION_SPLITS } from "../../transaction/dto/transaction-split.dto";
 
 export class SyncAssetItemDto extends CreateAssetDto {
   @ApiProperty({
@@ -92,10 +98,68 @@ export class SyncCategoryItemDto extends CreateCategoryDto {
   deletedAt?: string | null;
 }
 
+export class SyncTransactionSplitItemDto {
+  @ApiProperty({
+    description:
+      "Client-side temporary Category ID for this split item (nullable if category was hard-deleted offline)",
+    example: "temp-cat-1",
+    required: false,
+    nullable: true,
+    type: String,
+  })
+  @IsString()
+  @IsOptional()
+  localCategoryId?: string | null;
+
+  @ApiProperty({
+    description: "Split item amount (must be strictly greater than 0)",
+    example: 250.5,
+    required: true,
+    type: Number,
+  })
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === null) return value;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      return trimmed === "" ? Number.NaN : Number(trimmed);
+    }
+    return typeof value === "number" ? value : Number(value);
+  })
+  @IsNumber()
+  @IsPositive()
+  amount!: number;
+
+  @ApiProperty({
+    description: "Optional note or item name for this split (max 255 chars)",
+    example: "Bento box",
+    required: false,
+    nullable: true,
+    maxLength: 255,
+    type: String,
+  })
+  @IsString()
+  @MaxLength(255)
+  @IsOptional()
+  note?: string | null;
+
+  @ApiProperty({
+    description: "Optional zero-based display order for this split item",
+    example: 0,
+    required: false,
+    type: Number,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @IsOptional()
+  displayOrder?: number;
+}
+
 export class SyncTransactionItemDto extends OmitType(CreateTransactionDto, [
   "assetId",
   "toAssetId",
   "categoryId",
+  "splits",
 ] as const) {
   @ApiProperty({
     description: "Client-side temporary ID for guest transaction",
@@ -148,6 +212,18 @@ export class SyncTransactionItemDto extends OmitType(CreateTransactionDto, [
   @IsDateString()
   @IsOptional()
   deletedAt?: string | null;
+
+  @ApiProperty({
+    description: "Optional itemized splits for guest EXPENSE transaction",
+    required: false,
+    type: [SyncTransactionSplitItemDto],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_TRANSACTION_SPLITS)
+  @ValidateNested({ each: true })
+  @Type(() => SyncTransactionSplitItemDto)
+  splits?: SyncTransactionSplitItemDto[];
 }
 
 export class SyncRecurringExpenseItemDto {

@@ -1,5 +1,11 @@
 "use client";
-import { useState, useEffect, useMemo, useCallback } from "react";
+import {
+  useState,
+  useEffect,
+  useMemo,
+  useCallback,
+  type ChangeEvent,
+} from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useSearchParams, useRouter } from "next/navigation";
@@ -37,6 +43,7 @@ import { useTransactionDate } from "../hooks/useTransactionDate.hook";
 import { useTransactionAmount } from "../hooks/useTransactionAmount.hook";
 import { useTransactionMutations } from "../hooks/useTransactionMutations.hook";
 import { useTransactionSelections } from "../hooks/useTransactionSelections.hook";
+import { useTransactionSplits } from "../hooks/useTransactionSplits.hook";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
 import { useTransactionSheetStore } from "../hooks/transaction-sheet.hook";
 import type { Asset } from "@/shared/lib/types/asset.type";
@@ -158,6 +165,32 @@ export default function TransactionsContainer({
   const watchToAssetId = useWatch({ control, name: "toAssetId" });
   const watchNote = useWatch({ control, name: "note" });
 
+  const currentAmountValue = Number(numericAmount) || 0;
+  const {
+    isSplitMode,
+    isManualTotal,
+    splitRows,
+    balance: splitBalance,
+    activeSplitCategoryIds,
+    canAddMore: canAddSplitRow,
+    enterSplitMode,
+    exitSplitMode,
+    handleTopAmountManualEdit,
+    updateSplitRow,
+    addSplitRow,
+    removeSplitRow,
+    fillRemainingIntoRow,
+    syncTotalToSplitSum,
+    handleTypeTabChange,
+    hydrateFromExistingTransaction,
+    resetSplits,
+  } = useTransactionSplits({
+    setValue,
+    setAmountDigits,
+    currentAmount: currentAmountValue,
+    currentParentNote: watchNote || "",
+  });
+
   const date = useMemo(
     () => (watchTransactionDate ? new Date(watchTransactionDate) : new Date()),
     [watchTransactionDate],
@@ -191,6 +224,7 @@ export default function TransactionsContainer({
     resolveDefaultTransactionType,
     convertAmountToDigits,
     setFile,
+    onHydrateSplits: hydrateFromExistingTransaction,
   });
 
   const handleSuccess = useCallback(
@@ -212,6 +246,7 @@ export default function TransactionsContainer({
         setFile(null);
         setRemovedAttachment(false);
         setIsPhotoMenuOpen(false);
+        resetSplits();
       }
       router.refresh();
     },
@@ -223,6 +258,7 @@ export default function TransactionsContainer({
       setFile,
       setRemovedAttachment,
       setIsPhotoMenuOpen,
+      resetSplits,
       closeTransactionSheet,
       isDesktopSheet,
       router,
@@ -287,6 +323,8 @@ export default function TransactionsContainer({
     setValue,
     initialAssets,
     initialCategories,
+    isSplitMode,
+    activeSplitCategoryIds,
   });
 
   const handleResetForm = () => {
@@ -295,10 +333,14 @@ export default function TransactionsContainer({
     setFile(null);
     setRemovedAttachment(false);
     setIsPhotoMenuOpen(false);
+    resetSplits();
   };
 
   const displayDate = formatDisplayDate(date, true, locale, t);
   const calendarLocale = currentLanguage === "th" ? th : enUS;
+  const hadExistingSplits = Boolean(
+    existingTx?.splits && existingTx.splits.length >= 2,
+  );
 
   const submit = (data: CreateTransactionFormValues) => {
     submitTransaction({
@@ -309,6 +351,9 @@ export default function TransactionsContainer({
       updateTransaction,
       editId,
       removedAttachment,
+      isSplitMode,
+      splitRows,
+      hadExistingSplits,
       toast,
       t,
     });
@@ -350,9 +395,27 @@ export default function TransactionsContainer({
     : "";
 
   const transactionTypeOptions = useMemo(
-    () => getTransactionTypeOptions(editId, existingTx?.type, t),
-    [editId, existingTx?.type, t],
+    () => getTransactionTypeOptions(editId, existingTx?.type, t, isSplitMode),
+    [editId, existingTx?.type, t, isSplitMode],
   );
+
+  const handleAmountInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    handleTopAmountManualEdit();
+    handleCurrencyInput(event);
+  };
+
+  const handleTransactionTypeChange = (val: string) => {
+    if (isTxLoading) return;
+    const nextType = val as TransactionType;
+    handleTypeTabChange(nextType, Boolean(editId));
+    setTransactionType(nextType);
+    clearErrors();
+    if (nextType === "TRANSFER") {
+      const initialCategory =
+        existingTx?.type === "TRANSFER" ? (existingTx.categoryId ?? "") : "";
+      setValue("categoryId", initialCategory);
+    }
+  };
 
   const transactionTypeStr = getTypeLabel(transactionType, t);
   const isExternalTransfer =
@@ -393,19 +456,7 @@ export default function TransactionsContainer({
           value={tabsValue}
           options={transactionTypeOptions}
           isLoading={isTxLoading}
-          onValueChange={(val) => {
-            if (isTxLoading) return;
-            const nextType = val as TransactionType;
-            setTransactionType(nextType);
-            clearErrors();
-            if (nextType === "TRANSFER") {
-              const initialCategory =
-                existingTx?.type === "TRANSFER"
-                  ? (existingTx.categoryId ?? "")
-                  : "";
-              setValue("categoryId", initialCategory);
-            }
-          }}
+          onValueChange={handleTransactionTypeChange}
         >
           <TransactionTypeContent
             options={tabsContentOptions}
@@ -414,7 +465,7 @@ export default function TransactionsContainer({
               inputRef: amountInputRef,
               displayAmount,
               numericAmount,
-              onChange: handleCurrencyInput,
+              onChange: handleAmountInputChange,
               showError: isSubmitted || Boolean(touchedFields.amount),
               errorMessage: errors.amount?.message,
             }}
@@ -446,6 +497,27 @@ export default function TransactionsContainer({
               },
               transactionType,
               isLoadingAssetList: showAssetSkeleton,
+              isSplitMode,
+              canEnterSplitMode:
+                !isTxLoading && transactionType === "EXPENSE" && !isSplitMode,
+              onEnterSplitMode: () =>
+                enterSplitMode(
+                  currentAmountValue,
+                  watchCategoryId,
+                  filteredCategories,
+                ),
+              splitEditor: {
+                rows: splitRows,
+                isManualTotal,
+                balance: splitBalance,
+                canAddMore: canAddSplitRow,
+                onUpdateRow: updateSplitRow,
+                onAddRow: addSplitRow,
+                onRemoveRow: removeSplitRow,
+                onFillRemaining: fillRemainingIntoRow,
+                onSyncTotalToSplitSum: syncTotalToSplitSum,
+                onExitSplitMode: () => exitSplitMode(),
+              },
             }}
             moreDetails={{
               isMoreDetailsOpen,
@@ -471,7 +543,6 @@ export default function TransactionsContainer({
               notePlaceholder: isExternalTransfer
                 ? t("recipientOrNotePlaceholder")
                 : undefined,
-              isExternalTransfer,
               isLoadingTx: isTxLoading,
             }}
             datePicker={{

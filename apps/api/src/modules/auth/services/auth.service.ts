@@ -1,4 +1,4 @@
-import { Prisma, RecurringStatus } from "@prisma/client";
+import { Prisma, RecurringStatus, TransactionType } from "@prisma/client";
 import {
   BadRequestException,
   ConflictException,
@@ -18,7 +18,8 @@ import * as bcrypt from "bcrypt";
 import * as crypto from "node:crypto";
 import { DEFAULT_CATEGORIES } from "../../../common/constants/default-categories";
 import { PrismaService } from "../../../prisma/prisma.service";
-import { SyncGuestDto } from "../dto/sync-guest.dto";
+import { SyncGuestDto, SyncTransactionItemDto } from "../dto/sync-guest.dto";
+import { MAX_TRANSACTION_SPLITS } from "../../transaction/dto/transaction-split.dto";
 import { StorageService } from "../../../common/storage/storage.service";
 
 const REFRESH_SESSION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -232,6 +233,70 @@ export class AuthService implements OnApplicationBootstrap, OnModuleDestroy {
     return assetMap;
   }
 
+  private assertSyncedSplitSumValid(
+    totalAmount: number,
+    splits: NonNullable<SyncTransactionItemDto["splits"]>,
+  ): void {
+    let splitSum = new Prisma.Decimal(0);
+    for (const split of splits) {
+      if (!Number.isFinite(split.amount) || split.amount <= 0) {
+        throw new BadRequestException(
+          "Each split amount must be greater than 0",
+        );
+      }
+      splitSum = splitSum.plus(new Prisma.Decimal(split.amount));
+    }
+
+    const expectedTotal = new Prisma.Decimal(totalAmount);
+    if (expectedTotal.lte(0) || !splitSum.equals(expectedTotal)) {
+      throw new BadRequestException(
+        "Split amounts must equal the transaction total amount",
+      );
+    }
+  }
+
+  private buildSyncedTransactionSplits(
+    txData: SyncTransactionItemDto,
+    categoryMap: Map<string, string>,
+  ):
+    | Array<{
+        categoryId: string | null;
+        amount: Prisma.Decimal;
+        note: string | null;
+        displayOrder: number;
+      }>
+    | undefined {
+    const splits = txData.splits;
+    if (!splits || splits.length === 0) return undefined;
+
+    if (txData.type !== TransactionType.EXPENSE) {
+      throw new BadRequestException(
+        "Splits are only supported for EXPENSE transactions",
+      );
+    }
+    if (splits.length < 2) {
+      throw new BadRequestException(
+        "Split transactions must contain at least 2 items",
+      );
+    }
+    if (splits.length > MAX_TRANSACTION_SPLITS) {
+      throw new BadRequestException(
+        `Split transactions cannot exceed ${MAX_TRANSACTION_SPLITS} items`,
+      );
+    }
+
+    this.assertSyncedSplitSumValid(txData.amount, splits);
+
+    return splits.map((split, index) => ({
+      categoryId: split.localCategoryId
+        ? (categoryMap.get(split.localCategoryId) ?? null)
+        : null,
+      amount: new Prisma.Decimal(split.amount),
+      note: split.note ?? null,
+      displayOrder: split.displayOrder ?? index,
+    }));
+  }
+
   private async _syncTransactions(
     tx: Prisma.TransactionClient,
     userId: string,
@@ -242,16 +307,21 @@ export class AuthService implements OnApplicationBootstrap, OnModuleDestroy {
     const validTransactions = transactions.filter((txData) =>
       assetMap.has(txData.localAssetId),
     );
+    const preparedTransactions = validTransactions.map((txData) => ({
+      txData,
+      syncedSplits: this.buildSyncedTransactionSplits(txData, categoryMap),
+    }));
 
     await Promise.all(
-      validTransactions.map(async (txData) => {
+      preparedTransactions.map(async ({ txData, syncedSplits }) => {
         const assetId = assetMap.get(txData.localAssetId)!;
         const toAssetId = txData.localToAssetId
           ? assetMap.get(txData.localToAssetId)
           : undefined;
-        const categoryId = txData.localCategoryId
+        const resolvedCategoryId = txData.localCategoryId
           ? categoryMap.get(txData.localCategoryId)
           : undefined;
+        const categoryId = syncedSplits ? null : resolvedCategoryId;
 
         let finalAttachmentUrl = txData.attachmentUrl;
         if (finalAttachmentUrl?.startsWith("data:")) {
@@ -276,6 +346,7 @@ export class AuthService implements OnApplicationBootstrap, OnModuleDestroy {
             categoryId,
             attachmentUrl: finalAttachmentUrl,
             deletedAt: txData.deletedAt ? new Date(txData.deletedAt) : null,
+            ...(syncedSplits ? { splits: { create: syncedSplits } } : {}),
           },
         });
       }),

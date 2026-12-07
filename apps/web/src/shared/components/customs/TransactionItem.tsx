@@ -10,6 +10,7 @@ import {
   getTransferDetails,
   getAmountDisplayConfig,
   getDisplayTitle,
+  getDisplaySubtitle,
 } from "@/shared/lib/helpers/transaction-item.helper";
 import {
   Collapsible,
@@ -17,7 +18,7 @@ import {
   CollapsibleContent,
 } from "../animate-ui/primitives/radix/collapsible";
 
-export interface TransactionItemProps {
+interface TransactionItemProps {
   transaction: TransactionResponse;
   expandedTransactionId: string | null;
   setExpandedTransactionId: (id: string | null) => void;
@@ -56,13 +57,7 @@ function TransactionItemComponent({
     );
 
   const displayTitle = getDisplayTitle(transaction, t);
-
-  let subtitle: string | null = null;
-  if (transaction.note) {
-    subtitle = transaction.note;
-  } else if (isTransfer && !transaction.toAssetId) {
-    subtitle = t("externalAccount");
-  }
+  const subtitle = getDisplaySubtitle(transaction, t);
 
   const isIncomeOrExpense = isIncome || isExpense;
   const isExpanded = expandedTransactionId === transaction.id;
@@ -106,7 +101,9 @@ function TransactionItemComponent({
               </div>
             </div>
             <div className="flex items-center justify-end gap-1">
-              <span className={`text-base font-medium ${amountColorClass}`}>
+              <span
+                className={`text-base font-medium tabular-nums ${amountColorClass}`}
+              >
                 {amountPrefix}฿
                 {Math.abs(transaction.amount).toLocaleString(locale, {
                   minimumFractionDigits: 2,

@@ -1,7 +1,175 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma, TransactionType } from "@prisma/client";
 import { AnalyticsRepository } from "../repositories/analytics.repository";
 
-// ponytail: minimal in-memory aggregation for analytics, avoiding complex group by queries that break easily
+type AnalyticsCategory = {
+  id?: string;
+  name: string;
+  color: string | null;
+  icon: string | null;
+};
+
+type AnalyticsSplit = {
+  categoryId: string | null;
+  amount: Prisma.Decimal | number;
+  note: string | null;
+  category?: AnalyticsCategory | null;
+};
+
+type AnalyticsTransactionLike = {
+  id: string;
+  type: TransactionType;
+  amount: Prisma.Decimal | number;
+  note?: string | null;
+  categoryId: string | null;
+  category?: AnalyticsCategory | null;
+  splits?: AnalyticsSplit[];
+};
+
+type CategoryAllocation = {
+  categoryId: string | null;
+  category: AnalyticsCategory | null;
+  amount: Prisma.Decimal;
+  note: string | null;
+};
+
+type CategoryBucket = {
+  categoryId: string;
+  categoryName: string;
+  categoryColor: string | null;
+  categoryIcon: string | null;
+};
+
+function resolveTransactionAllocations(
+  tx: AnalyticsTransactionLike,
+): CategoryAllocation[] {
+  if (tx.splits && tx.splits.length > 0) {
+    return tx.splits.map((split) => ({
+      categoryId: split.categoryId,
+      category: split.category ?? null,
+      amount: new Prisma.Decimal(split.amount),
+      note: split.note ?? null,
+    }));
+  }
+
+  return [
+    {
+      categoryId: tx.categoryId,
+      category: tx.category ?? null,
+      amount: new Prisma.Decimal(tx.amount),
+      note: tx.note ?? null,
+    },
+  ];
+}
+
+function resolveAllocationBucket(
+  txType: TransactionType,
+  allocation: CategoryAllocation,
+): CategoryBucket {
+  if (allocation.categoryId) {
+    return {
+      categoryId: allocation.categoryId,
+      categoryName: allocation.category?.name ?? "Uncategorized",
+      categoryColor: allocation.category?.color ?? null,
+      categoryIcon: allocation.category?.icon ?? null,
+    };
+  }
+
+  if (txType === TransactionType.ADJUSTMENT) {
+    return {
+      categoryId: "uncategorized_adjustment",
+      categoryName: "Adjustment",
+      categoryColor: "#6B7280",
+      categoryIcon: null,
+    };
+  }
+  if (txType === TransactionType.TRANSFER) {
+    return {
+      categoryId: "uncategorized_transfer",
+      categoryName: "Transfer",
+      categoryColor: "#3B82F6",
+      categoryIcon: null,
+    };
+  }
+  return {
+    categoryId: "uncategorized",
+    categoryName: "Uncategorized",
+    categoryColor: "#9CA3AF",
+    categoryIcon: null,
+  };
+}
+
+function matchesDrilldownCategory(
+  txType: TransactionType,
+  allocCategoryId: string | null,
+  targetCategoryId: string,
+): boolean {
+  if (targetCategoryId === "uncategorized_adjustment") {
+    return allocCategoryId === null && txType === TransactionType.ADJUSTMENT;
+  }
+  if (targetCategoryId === "uncategorized_transfer") {
+    return allocCategoryId === null && txType === TransactionType.TRANSFER;
+  }
+  if (targetCategoryId === "uncategorized") {
+    return (
+      allocCategoryId === null &&
+      txType !== TransactionType.ADJUSTMENT &&
+      txType !== TransactionType.TRANSFER
+    );
+  }
+  return allocCategoryId === targetCategoryId;
+}
+
+function extractMatchedCategorySummary(
+  tx: AnalyticsTransactionLike,
+  targetCategoryId: string,
+): {
+  amount: Prisma.Decimal;
+  note: string | null;
+  isSplit: boolean;
+  totalAmount?: number;
+} {
+  const isSplit = Boolean(tx.splits && tx.splits.length > 0);
+  const matched = resolveTransactionAllocations(tx).filter((allocation) =>
+    matchesDrilldownCategory(tx.type, allocation.categoryId, targetCategoryId),
+  );
+  const amount = matched.reduce(
+    (sum, allocation) => sum.plus(allocation.amount),
+    new Prisma.Decimal(0),
+  );
+
+  const splitNotes = isSplit
+    ? matched
+        .map((allocation) => allocation.note?.trim())
+        .filter((note): note is string => Boolean(note))
+    : [];
+  const note =
+    splitNotes.length > 0 ? splitNotes.join(", ") : (tx.note ?? null);
+
+  return {
+    amount,
+    note,
+    isSplit,
+    totalAmount: isSplit ? Number(tx.amount) : undefined,
+  };
+}
+
+function sumByType(
+  transactions: Array<{
+    type: TransactionType;
+    amount: Prisma.Decimal | number;
+  }>,
+  type: TransactionType,
+): number {
+  return transactions
+    .filter((t) => t.type === type)
+    .reduce(
+      (sum, t) => sum.plus(new Prisma.Decimal(t.amount)),
+      new Prisma.Decimal(0),
+    )
+    .toNumber();
+}
+
 @Injectable()
 export class AnalyticsService {
   constructor(private readonly analyticsRepo: AnalyticsRepository) {}
@@ -19,65 +187,48 @@ export class AnalyticsService {
       type,
     );
 
-    let total = 0;
+    let total = new Prisma.Decimal(0);
     const categoryMap = new Map<
       string,
-      {
-        categoryId: string;
-        categoryName: string;
-        categoryColor: string | null;
-        categoryIcon: string | null;
-        totalAmount: number;
-        transactionCount: number;
+      CategoryBucket & {
+        totalAmount: Prisma.Decimal;
+        transactionIds: Set<string>;
       }
     >();
 
     for (const t of transactions) {
-      const amount = Number(t.amount);
-      total += amount;
+      for (const allocation of resolveTransactionAllocations(t)) {
+        total = total.plus(allocation.amount);
+        const bucket = resolveAllocationBucket(t.type, allocation);
 
-      let catId = t.categoryId;
-      let catName = t.category?.name;
-      let catColor = t.category?.color || null;
-      const catIcon = t.category?.icon || null;
-
-      // ponytail: group transactions without category under specialized uncategorized keys for ADJUSTMENT and TRANSFER
-      if (!catId) {
-        if (t.type === "ADJUSTMENT") {
-          catId = "uncategorized_adjustment";
-          catName = "Adjustment";
-          catColor = "#6B7280";
-        } else if (t.type === "TRANSFER") {
-          catId = "uncategorized_transfer";
-          catName = "Transfer";
-          catColor = "#3B82F6";
-        } else {
-          catId = "uncategorized";
-          catName = "Uncategorized";
-          catColor = "#9CA3AF";
+        let entry = categoryMap.get(bucket.categoryId);
+        if (!entry) {
+          entry = {
+            ...bucket,
+            totalAmount: new Prisma.Decimal(0),
+            transactionIds: new Set<string>(),
+          };
+          categoryMap.set(bucket.categoryId, entry);
         }
+        entry.totalAmount = entry.totalAmount.plus(allocation.amount);
+        entry.transactionIds.add(t.id);
       }
-
-      if (!categoryMap.has(catId)) {
-        categoryMap.set(catId, {
-          categoryId: catId,
-          categoryName: catName!,
-          categoryColor: catColor,
-          categoryIcon: catIcon,
-          totalAmount: 0,
-          transactionCount: 0,
-        });
-      }
-      const cat = categoryMap.get(catId)!;
-      cat.totalAmount += amount;
-      cat.transactionCount += 1;
     }
 
+    const totalNumber = total.toNumber();
     const breakdown = Array.from(categoryMap.values())
-      .map((cat) => ({
-        ...cat,
-        percentage: total > 0 ? (cat.totalAmount / total) * 100 : 0,
-      }))
+      .map((cat) => {
+        const totalAmount = cat.totalAmount.toNumber();
+        return {
+          categoryId: cat.categoryId,
+          categoryName: cat.categoryName,
+          categoryColor: cat.categoryColor,
+          categoryIcon: cat.categoryIcon,
+          totalAmount,
+          transactionCount: cat.transactionIds.size,
+          percentage: totalNumber > 0 ? (totalAmount / totalNumber) * 100 : 0,
+        };
+      })
       .sort((a, b) => b.totalAmount - a.totalAmount);
 
     const allTxs = await this.analyticsRepo.getTransactionsForMonth(
@@ -85,18 +236,10 @@ export class AnalyticsService {
       month,
       year,
     );
-    const income = allTxs
-      .filter((t) => t.type === "INCOME")
-      .reduce((sum, t) => sum + Number(t.amount), 0);
-    const expense = allTxs
-      .filter((t) => t.type === "EXPENSE")
-      .reduce((sum, t) => sum + Number(t.amount), 0);
-    const transfer = allTxs
-      .filter((t) => t.type === "TRANSFER")
-      .reduce((sum, t) => sum + Number(t.amount), 0);
-    const adjust = allTxs
-      .filter((t) => t.type === "ADJUSTMENT")
-      .reduce((sum, t) => sum + Number(t.amount), 0);
+    const income = sumByType(allTxs, TransactionType.INCOME);
+    const expense = sumByType(allTxs, TransactionType.EXPENSE);
+    const transfer = sumByType(allTxs, TransactionType.TRANSFER);
+    const adjust = sumByType(allTxs, TransactionType.ADJUSTMENT);
 
     return {
       summary: {
@@ -104,7 +247,7 @@ export class AnalyticsService {
         expense,
         transfer,
         adjust,
-        net: income - expense,
+        net: new Prisma.Decimal(income).minus(expense).toNumber(),
       },
       breakdown,
     };
@@ -232,14 +375,23 @@ export class AnalyticsService {
         prevYear,
       );
 
-    const currentMonthTotal = currentMonthTxs.reduce(
-      (sum, t) => sum + Number(t.amount),
-      0,
-    );
-    const prevMonthTotal = prevMonthTxs.reduce(
-      (sum, t) => sum + Number(t.amount),
-      0,
-    );
+    const currentMonthEntries = currentMonthTxs.map((tx) => ({
+      tx,
+      matched: extractMatchedCategorySummary(tx, categoryId),
+    }));
+    const currentMonthTotal = currentMonthEntries
+      .reduce(
+        (sum, entry) => sum.plus(entry.matched.amount),
+        new Prisma.Decimal(0),
+      )
+      .toNumber();
+    const prevMonthTotal = prevMonthTxs
+      .reduce(
+        (sum, tx) =>
+          sum.plus(extractMatchedCategorySummary(tx, categoryId).amount),
+        new Prisma.Decimal(0),
+      )
+      .toNumber();
 
     let percentageChange = 0;
     if (prevMonthTotal > 0) {
@@ -255,10 +407,12 @@ export class AnalyticsService {
       year,
       categoryInfo.type,
     );
-    const totalAllCurrentMonth = allCurrentMonthTxs.reduce(
-      (sum, t) => sum + Number(t.amount),
-      0,
-    );
+    const totalAllCurrentMonth = allCurrentMonthTxs
+      .reduce(
+        (sum, t) => sum.plus(new Prisma.Decimal(t.amount)),
+        new Prisma.Decimal(0),
+      )
+      .toNumber();
 
     const percentageOfTotal =
       totalAllCurrentMonth > 0
@@ -278,14 +432,17 @@ export class AnalyticsService {
         percentageChange,
         percentageOfTotal,
       },
-      transactions: currentMonthTxs.map((t) => ({
-        id: t.id,
-        type: t.type,
-        amount: Number(t.amount),
-        note: t.note,
-        date: t.date.toISOString(),
-        asset: t.asset,
-        toAsset: t.toAsset ?? null,
+      transactions: currentMonthEntries.map(({ tx, matched }) => ({
+        id: tx.id,
+        type: tx.type,
+        amount: matched.amount.toNumber(),
+        note: matched.note,
+        date: tx.date.toISOString(),
+        asset: tx.asset,
+        toAsset: tx.toAsset ?? null,
+        ...(matched.isSplit
+          ? { isSplit: true, totalAmount: matched.totalAmount }
+          : {}),
       })),
     };
   }

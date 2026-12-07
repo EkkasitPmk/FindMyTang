@@ -11,6 +11,12 @@ import { ApiErrorResponse } from "@/shared/lib/types/api.type";
 import { CategoryType } from "@/shared/lib/types/category.type";
 import { TranslationKey } from "@/shared/lib/configs/translations.config";
 import { ModalState } from "@/shared/lib/hooks/useModalState.hook";
+import type { SplitDraftItem } from "../types/transactions.type";
+import {
+  MAX_SPLIT_ITEMS,
+  toCreateTransactionSplitInputs,
+  validateSplitRows,
+} from "./transaction-split.helper";
 
 const TRANSACTION_TYPE_LABEL_KEYS: Record<string, string> = {
   expense: "expense",
@@ -33,9 +39,7 @@ export function parseErrorMessage(
   fallback: string,
 ): string {
   const msg = err.response?.data?.message;
-  if (Array.isArray(msg)) {
-    return msg[0];
-  }
+  if (Array.isArray(msg)) return msg[0];
   return msg || fallback;
 }
 
@@ -95,6 +99,9 @@ interface SubmitTransactionParams {
   >;
   editId?: string | null;
   removedAttachment?: boolean;
+  isSplitMode?: boolean;
+  splitRows?: SplitDraftItem[];
+  hadExistingSplits?: boolean;
   toast: { error: (msg: string) => void };
   t: (key: TranslationKey) => string;
 }
@@ -103,7 +110,9 @@ function resolveSubmitCategoryId(
   type: TransactionType,
   isExternal: boolean,
   categoryId?: string,
+  isSplitExpense = false,
 ): string | undefined {
+  if (isSplitExpense) return undefined;
   if (type !== "TRANSFER") return categoryId;
 
   return isExternal ? categoryId || undefined : undefined;
@@ -115,10 +124,20 @@ function validateSubmission(
   data: CreateTransactionFormValues,
   toast: { error: (msg: string) => void },
   t: (key: TranslationKey) => string,
+  isSplitExpense = false,
+  splitRows: SplitDraftItem[] = [],
 ): boolean {
   if (type === "TRANSFER" && !isExternal && !data.toAssetId) {
     toast.error(t("errSelectTargetAsset"));
     return false;
+  }
+  if (isSplitExpense) {
+    const splitError = validateSplitRows(splitRows, data.amount);
+    if (splitError) {
+      toast.error(t(splitError).replace("{max}", String(MAX_SPLIT_ITEMS)));
+      return false;
+    }
+    return true;
   }
   if (isCategoryType(type) && !data.categoryId) {
     toast.error(t("errSelectCategory"));
@@ -127,11 +146,42 @@ function validateSubmission(
   return true;
 }
 
+function resolveSubmitSplits(
+  isSplitExpense: boolean,
+  splitRows: SplitDraftItem[],
+  editId?: string | null,
+  hadExistingSplits = false,
+) {
+  if (isSplitExpense) return toCreateTransactionSplitInputs(splitRows);
+  if (editId && hadExistingSplits) return [];
+  return undefined;
+}
+
+function saveRecentCategoriesForSubmit(
+  transactionType: TransactionType,
+  categoryId: string | undefined,
+  splits: UpdateTransactionRequest["splits"],
+) {
+  const recentCategoryType = resolveRecentCategoryType(transactionType);
+  if (!recentCategoryType) return;
+
+  if (splits && splits.length > 0) {
+    const uniqueIds = [...new Set(splits.map((s) => s.categoryId))].reverse();
+    for (const id of uniqueIds) {
+      saveRecentCategoryId(id, recentCategoryType);
+    }
+    return;
+  }
+
+  if (categoryId) saveRecentCategoryId(categoryId, recentCategoryType);
+}
+
 function buildUpdatePayload(
   type: TransactionType,
   finalData: CreateTransactionFormValues,
   isExternalTransfer: boolean,
   removedAttachment?: boolean,
+  splits?: UpdateTransactionRequest["splits"],
 ): UpdateTransactionRequest {
   return {
     type,
@@ -143,6 +193,7 @@ function buildUpdatePayload(
     categoryId: finalData.categoryId || null,
     attachmentUrl: removedAttachment ? null : undefined,
     file: finalData.file || null,
+    ...(splits !== undefined ? { splits } : {}),
   };
 }
 
@@ -154,9 +205,13 @@ export const submitTransaction = ({
   updateTransaction,
   editId,
   removedAttachment,
+  isSplitMode = false,
+  splitRows = [],
+  hadExistingSplits = false,
   toast,
   t,
 }: SubmitTransactionParams) => {
+  const isSplitExpense = transactionType === "EXPENSE" && isSplitMode;
   const isExternalTransfer =
     transactionType === "TRANSFER" && data.toAssetId === "EXTERNAL";
 
@@ -164,6 +219,7 @@ export const submitTransaction = ({
     transactionType,
     isExternalTransfer,
     data.categoryId,
+    isSplitExpense,
   );
 
   const finalData: CreateTransactionFormValues = {
@@ -180,10 +236,19 @@ export const submitTransaction = ({
       finalData,
       toast,
       t,
+      isSplitExpense,
+      splitRows,
     )
   ) {
     return;
   }
+
+  const splits = resolveSubmitSplits(
+    isSplitExpense,
+    splitRows,
+    editId,
+    hadExistingSplits,
+  );
 
   if (finalData.assetId) saveRecentAssetId(finalData.assetId);
 
@@ -199,21 +264,22 @@ export const submitTransaction = ({
         finalData,
         isExternalTransfer,
         removedAttachment,
+        splits,
       ),
     });
     return;
   }
 
-  if (finalData.categoryId) {
-    const recentCategoryType = resolveRecentCategoryType(transactionType);
-    if (recentCategoryType) {
-      saveRecentCategoryId(finalData.categoryId, recentCategoryType);
-    }
-  }
+  saveRecentCategoriesForSubmit(transactionType, finalData.categoryId, splits);
+
+  const createPayload: CreateTransactionPayload = {
+    ...(finalData as unknown as CreateTransactionPayload),
+    ...(splits ? { splits } : {}),
+  };
 
   createTransaction.mutate({
     type: transactionType,
-    data: finalData as unknown as CreateTransactionPayload,
+    data: createPayload,
   });
 };
 
@@ -263,6 +329,7 @@ export const getTransactionTypeOptions = (
   editId: string | null | undefined,
   existingType: TransactionType | undefined,
   t: (key: TranslationKey) => string = (k) => k,
+  isSplitMode = false,
 ) => {
   if (editId) {
     if (existingType === "TRANSFER") {
@@ -272,6 +339,7 @@ export const getTransactionTypeOptions = (
       return [{ label: t("adjustment"), value: "ADJUSTMENT" }];
     }
     if (existingType === "EXPENSE" || existingType === "INCOME") {
+      if (isSplitMode) return [{ label: t("expense"), value: "EXPENSE" }];
       return [
         { label: t("expense"), value: "EXPENSE" },
         { label: t("income"), value: "INCOME" },

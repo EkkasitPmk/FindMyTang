@@ -304,6 +304,28 @@ describe("useTransactionSelections", () => {
       expect(result.current.activeCategoryId).toBe("cat-expense-deleted");
     });
 
+    it("retains soft-deleted category when referenced in activeSplitCategoryIds and skips category sync in split mode", () => {
+      const { result } = renderHook(() =>
+        useTransactionSelections({
+          transactionType: "EXPENSE",
+          watchCategoryId: undefined,
+          watchAssetId: "asset-active-1",
+          watchToAssetId: undefined,
+          setValue,
+          isSplitMode: true,
+          activeSplitCategoryIds: ["cat-expense-deleted"],
+        }),
+      );
+
+      const categoryIds = result.current.filteredCategories.map((c) => c.id);
+      expect(categoryIds).toContain("cat-expense-deleted");
+      expect(setValue).not.toHaveBeenCalledWith(
+        "categoryId",
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
     it("maps targetCategoryType to EXPENSE in TRANSFER mode", () => {
       const { result } = renderHook(() =>
         useTransactionSelections({

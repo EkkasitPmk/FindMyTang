@@ -200,7 +200,7 @@ export function TransactionListContainer({
       </div>
 
       {hasNextPage && fetchNextPage && (
-        <div className={cn("my-4 shrink-0", page === "asset" && "pb-20")}>
+        <div className={cn("my-4 shrink-0", "pb-20")}>
           {isFetchingNextPage && <TransactionListSkeleton />}
         </div>
       )}

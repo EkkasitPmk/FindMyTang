@@ -1,5 +1,12 @@
 import { SyncGuestResponse as ZodSyncGuestResponse } from "../schemas/auth.response.schema";
 
+export interface SyncTransactionSplitItem {
+  localCategoryId?: string | null;
+  amount: number;
+  note?: string | null;
+  displayOrder?: number;
+}
+
 export interface SyncGuestRequest {
   assets?: Array<{
     id?: string;
@@ -37,6 +44,8 @@ export interface SyncGuestRequest {
     localCategoryId?: string | null;
     note?: string | null;
     attachmentUrl?: string | null;
+    deletedAt?: string | null;
+    splits?: SyncTransactionSplitItem[];
   }>;
 }
 

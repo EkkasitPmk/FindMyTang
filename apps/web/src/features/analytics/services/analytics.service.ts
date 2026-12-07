@@ -4,105 +4,151 @@ import {
   categoryBreakdownResponseSchema,
 } from "../schemas/analytics.response.schema";
 import { useGuestStore } from "@/shared/lib/storages/guest.storage";
-import { db } from "@/shared/lib/storages/dexie.storage";
+import {
+  db,
+  type LocalCategory,
+  type LocalTransaction,
+} from "@/shared/lib/storages/dexie.storage";
+import {
+  resolveLocalAllocationCategoryKey,
+  resolveLocalTransactionAllocations,
+  toSatang,
+} from "../helpers/transaction-allocation.helper";
 
-export const getCategoryBreakdownApi = async (
+type BreakdownType = "INCOME" | "EXPENSE" | "TRANSFER" | "ADJUSTMENT";
+
+const matchesBreakdownType = (
+  txType: string,
+  targetType: BreakdownType,
+): boolean =>
+  txType === targetType ||
+  (targetType === "TRANSFER" &&
+    (txType === "TRANSFER" || txType === "ADJUSTMENT"));
+
+const resolveCategoryDisplay = (
+  categoryId: string,
+  categoryMap: Map<string, LocalCategory>,
+) => {
+  const cat = categoryMap.get(categoryId);
+  if (cat?.name) {
+    return {
+      name: cat.name,
+      color: cat.color || null,
+      icon: cat.icon || null,
+    };
+  }
+  if (categoryId === "uncategorized_adjustment") {
+    return { name: "Adjustment", color: "#6B7280", icon: null };
+  }
+  if (categoryId === "uncategorized_transfer") {
+    return { name: "Transfer", color: "#3B82F6", icon: null };
+  }
+  return { name: "Uncategorized", color: "#9CA3AF", icon: null };
+};
+
+const addTransactionAllocations = (
+  tx: LocalTransaction,
+  categoryTotals: Map<string, { totalSatang: number; txIds: Set<string> }>,
+): number => {
+  let addedSatang = 0;
+  for (const allocation of resolveLocalTransactionAllocations(tx)) {
+    const allocSatang = toSatang(allocation.amount);
+    addedSatang += allocSatang;
+    const catId = resolveLocalAllocationCategoryKey(
+      tx.type,
+      allocation.categoryId,
+    );
+
+    let existing = categoryTotals.get(catId);
+    if (!existing) {
+      existing = { totalSatang: 0, txIds: new Set<string>() };
+      categoryTotals.set(catId, existing);
+    }
+    existing.totalSatang += allocSatang;
+    existing.txIds.add(tx.id);
+  }
+  return addedSatang;
+};
+
+const getGuestCategoryBreakdown = async (
   month: number,
   year: number,
-  type: "INCOME" | "EXPENSE" | "TRANSFER" | "ADJUSTMENT" = "EXPENSE",
+  type: BreakdownType,
 ): Promise<CategoryBreakdownResponse> => {
-  if (useGuestStore.getState().isGuest) {
-    const startOfMonthStr = `${year}-${String(month).padStart(2, "0")}-01`;
-    const endOfMonth = new Date(year, month, 0);
-    const endOfMonthStr = `${year}-${String(month).padStart(2, "0")}-${String(endOfMonth.getDate()).padStart(2, "0")}T23:59:59`;
+  const startOfMonthStr = `${year}-${String(month).padStart(2, "0")}-01`;
+  const endOfMonth = new Date(year, month, 0);
+  const endOfMonthStr = `${year}-${String(month).padStart(2, "0")}-${String(endOfMonth.getDate()).padStart(2, "0")}T23:59:59`;
 
-    const transactions = await db.transactions
+  const [transactions, categories] = await Promise.all([
+    db.transactions
       .filter(
         (t) =>
           !t.deletedAt && t.date >= startOfMonthStr && t.date <= endOfMonthStr,
       )
-      .toArray();
+      .toArray(),
+    db.categories.filter((c) => !c.deletedAt).toArray(),
+  ]);
+  const categoryMap = new Map(categories.map((c) => [c.id, c]));
 
-    const categories = await db.categories
-      .filter((c) => !c.deletedAt)
-      .toArray();
-    const categoryMap = new Map(categories.map((c) => [c.id, c]));
+  let incomeSatang = 0;
+  let expenseSatang = 0;
+  let transferSatang = 0;
+  let adjustSatang = 0;
+  let totalTypeSatang = 0;
+  const categoryTotals = new Map<
+    string,
+    { totalSatang: number; txIds: Set<string> }
+  >();
 
-    let income = 0;
-    let expense = 0;
-    let transfer = 0;
-    let adjust = 0;
-    let totalTypeAmount = 0;
-    const categoryTotals = new Map<string, { total: number; count: number }>();
+  for (const t of transactions) {
+    const txSatang = toSatang(t.amount);
+    if (t.type === "INCOME") incomeSatang += txSatang;
+    if (t.type === "EXPENSE") expenseSatang += txSatang;
+    if (t.type === "TRANSFER") transferSatang += txSatang;
+    if (t.type === "ADJUSTMENT") adjustSatang += txSatang;
 
-    transactions.forEach((t) => {
-      if (t.type === "INCOME") income += t.amount;
-      if (t.type === "EXPENSE") expense += t.amount;
-      if (t.type === "TRANSFER") transfer += t.amount;
-      if (t.type === "ADJUSTMENT") adjust += t.amount;
+    if (matchesBreakdownType(t.type, type)) {
+      totalTypeSatang += addTransactionAllocations(t, categoryTotals);
+    }
+  }
 
-      const isMatch =
-        t.type === type ||
-        (type === "TRANSFER" &&
-          (t.type === "TRANSFER" || t.type === "ADJUSTMENT"));
+  const totalTypeAmount = totalTypeSatang / 100;
+  const breakdown = Array.from(categoryTotals.entries())
+    .map(([categoryId, data]) => {
+      const display = resolveCategoryDisplay(categoryId, categoryMap);
+      const totalAmount = data.totalSatang / 100;
+      return {
+        categoryId,
+        categoryName: display.name,
+        categoryColor: display.color,
+        categoryIcon: display.icon,
+        totalAmount,
+        percentage:
+          totalTypeAmount > 0 ? (totalAmount / totalTypeAmount) * 100 : 0,
+        transactionCount: data.txIds.size,
+      };
+    })
+    .sort((a, b) => b.totalAmount - a.totalAmount);
 
-      if (isMatch) {
-        totalTypeAmount += t.amount;
-        let catId = t.categoryId;
-        if (!catId) {
-          if (t.type === "ADJUSTMENT") catId = "uncategorized_adjustment";
-          else if (t.type === "TRANSFER") catId = "uncategorized_transfer";
-          else catId = "uncategorized";
-        }
+  return categoryBreakdownResponseSchema.parse({
+    summary: {
+      income: incomeSatang / 100,
+      expense: expenseSatang / 100,
+      transfer: transferSatang / 100,
+      adjust: adjustSatang / 100,
+      net: (incomeSatang - expenseSatang) / 100,
+    },
+    breakdown,
+  });
+};
 
-        const existing = categoryTotals.get(catId) || {
-          total: 0,
-          count: 0,
-        };
-        categoryTotals.set(catId, {
-          total: existing.total + t.amount,
-          count: existing.count + 1,
-        });
-      }
-    });
-
-    const breakdown = Array.from(categoryTotals.entries())
-      .map(([categoryId, data]) => {
-        const cat = categoryMap.get(categoryId);
-        let name = cat?.name;
-        let color = cat?.color || null;
-        const icon = cat?.icon || null;
-
-        if (!name) {
-          if (categoryId === "uncategorized_adjustment") {
-            name = "Adjustment";
-            color = "#6B7280";
-          } else if (categoryId === "uncategorized_transfer") {
-            name = "Transfer";
-            color = "#3B82F6";
-          } else {
-            name = "Uncategorized";
-            color = "#9CA3AF";
-          }
-        }
-
-        return {
-          categoryId,
-          categoryName: name,
-          categoryColor: color,
-          categoryIcon: icon,
-          totalAmount: data.total,
-          percentage:
-            totalTypeAmount > 0 ? (data.total / totalTypeAmount) * 100 : 0,
-          transactionCount: data.count,
-        };
-      })
-      .sort((a, b) => b.totalAmount - a.totalAmount);
-
-    return categoryBreakdownResponseSchema.parse({
-      summary: { income, expense, transfer, adjust, net: income - expense },
-      breakdown,
-    });
+export const getCategoryBreakdownApi = async (
+  month: number,
+  year: number,
+  type: BreakdownType = "EXPENSE",
+): Promise<CategoryBreakdownResponse> => {
+  if (useGuestStore.getState().isGuest) {
+    return getGuestCategoryBreakdown(month, year, type);
   }
 
   const response = await http.get<CategoryBreakdownResponse>(

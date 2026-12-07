@@ -1,6 +1,11 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { PrismaService } from "../../../prisma/prisma.service";
-import { Transaction, TransactionType, Prisma } from "@prisma/client";
+import {
+  Transaction,
+  TransactionSplit,
+  TransactionType,
+  Prisma,
+} from "@prisma/client";
 import { TransactionQueryDto } from "../dto/transaction-query.dto";
 
 export interface CreateTransactionData {
@@ -32,9 +37,14 @@ export class TransactionRepository {
   async findById(
     id: string,
     includeDeleted: boolean = false,
-  ): Promise<Transaction | null> {
+  ): Promise<(Transaction & { splits: TransactionSplit[] }) | null> {
     return this.prisma.transaction.findFirst({
       where: { id, ...(includeDeleted ? {} : { deletedAt: null }) },
+      include: {
+        splits: {
+          orderBy: { displayOrder: "asc" },
+        },
+      },
     });
   }
 
@@ -69,6 +79,10 @@ export class TransactionRepository {
         asset: true,
         toAsset: true,
         category: true,
+        splits: {
+          include: { category: true },
+          orderBy: { displayOrder: "asc" },
+        },
       },
       orderBy: this.getOrderBy(
         query.sortType,
@@ -111,6 +125,12 @@ export class TransactionRepository {
       filters.push({ OR: [{ assetId }, { toAssetId: assetId }] });
     }
 
+    if (categoryId) {
+      filters.push({
+        OR: [{ categoryId }, { splits: { some: { categoryId } } }],
+      });
+    }
+
     if (searchKeyword) {
       const amountSearchIds = normalizedSearchKeyword
         ? await this.findAmountSearchIds(userId, normalizedSearchKeyword)
@@ -135,6 +155,20 @@ export class TransactionRepository {
           {
             toAsset: { name: { contains: searchKeyword, mode: "insensitive" } },
           },
+          {
+            splits: {
+              some: {
+                OR: [
+                  { note: { contains: searchKeyword, mode: "insensitive" } },
+                  {
+                    category: {
+                      name: { contains: searchKeyword, mode: "insensitive" },
+                    },
+                  },
+                ],
+              },
+            },
+          },
           ...(amountSearchIds.length > 0
             ? [{ id: { in: amountSearchIds } }]
             : []),
@@ -146,7 +180,6 @@ export class TransactionRepository {
       userId,
       deletedAt: isDeleted ? { not: null } : null,
       ...(type && { type }),
-      ...(categoryId && { categoryId }),
       ...(filters.length > 0 && { AND: filters }),
       ...((from || to) && {
         date: {
@@ -161,13 +194,20 @@ export class TransactionRepository {
     userId: string,
     searchKeyword: string,
   ): Promise<string[]> {
+    const pattern = `%${searchKeyword}%`;
     return this.prisma
       .$queryRaw<Array<{ id: string }>>(
         Prisma.sql`
       SELECT "id"
       FROM "Transaction"
       WHERE "userId" = ${userId}
-        AND CAST(ABS("amount") AS TEXT) LIKE ${`%${searchKeyword}%`}
+        AND CAST(ABS("amount") AS TEXT) LIKE ${pattern}
+      UNION
+      SELECT t."id"
+      FROM "TransactionSplit" s
+      INNER JOIN "Transaction" t ON t."id" = s."transactionId"
+      WHERE t."userId" = ${userId}
+        AND CAST(ABS(s."amount") AS TEXT) LIKE ${pattern}
     `,
       )
       .then((rows) => rows.map((row) => row.id));

@@ -1,5 +1,6 @@
 import Dexie, { type Table } from "dexie";
 import { AssetType } from "../types/asset.type";
+import type { LocalTransactionSplit } from "../types/transaction.type";
 
 export enum CategoryType {
   INCOME = "INCOME",
@@ -56,6 +57,7 @@ export interface LocalTransaction {
   toAssetId?: string | null;
   note?: string | null;
   attachmentUrl?: string | null;
+  splits?: LocalTransactionSplit[];
   createdAt: string;
   updatedAt: string;
   deletedAt?: string | null;

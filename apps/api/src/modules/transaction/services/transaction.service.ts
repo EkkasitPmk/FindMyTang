@@ -16,9 +16,37 @@ import { CategoryRepository } from "../../category/repositories/category.reposit
 import { PrismaService } from "../../../prisma/prisma.service";
 import { CreateTransactionDto } from "../dto/create-transaction.dto";
 import { UpdateTransactionDto } from "../dto/update-transaction.dto";
-import { Transaction, TransactionType, Prisma } from "@prisma/client";
+import {
+  CreateTransactionSplitDto,
+  MAX_TRANSACTION_SPLITS,
+} from "../dto/transaction-split.dto";
+import {
+  CategoryType,
+  Transaction,
+  TransactionSplit,
+  TransactionType,
+  Prisma,
+} from "@prisma/client";
 import { TransactionQueryDto } from "../dto/transaction-query.dto";
 import { StorageService } from "../../../common/storage/storage.service";
+
+const TRANSACTION_SPLITS_INCLUDE = {
+  splits: {
+    include: { category: true },
+    orderBy: { displayOrder: "asc" as const },
+  },
+};
+
+type NormalizedSplitInput = {
+  categoryId: string;
+  amount: number;
+  note: string | null;
+  displayOrder: number;
+};
+
+type TransactionWithSplits = Transaction & {
+  splits?: TransactionSplit[];
+};
 
 @Injectable()
 export class TransactionService implements OnModuleInit, OnModuleDestroy {
@@ -85,6 +113,10 @@ export class TransactionService implements OnModuleInit, OnModuleDestroy {
                 (category) => category.id,
               );
               await this.prisma.transaction.updateMany({
+                where: { categoryId: { in: categoryIds } },
+                data: { categoryId: null },
+              });
+              await this.prisma.transactionSplit.updateMany({
                 where: { categoryId: { in: categoryIds } },
                 data: { categoryId: null },
               });
@@ -216,12 +248,152 @@ export class TransactionService implements OnModuleInit, OnModuleDestroy {
     return transaction;
   }
 
+  private assertSplitAmountsMatchTotal(
+    totalAmount: number | Prisma.Decimal,
+    splits: CreateTransactionSplitDto[],
+  ): void {
+    const expectedTotal = new Prisma.Decimal(totalAmount);
+    if (expectedTotal.lte(0)) {
+      throw new BadRequestException(
+        "Transaction amount must be greater than 0",
+      );
+    }
+
+    let splitSum = new Prisma.Decimal(0);
+    for (const split of splits) {
+      if (!Number.isFinite(split.amount) || split.amount <= 0) {
+        throw new BadRequestException(
+          "Each split amount must be greater than 0",
+        );
+      }
+      splitSum = splitSum.plus(new Prisma.Decimal(split.amount));
+    }
+
+    if (!splitSum.equals(expectedTotal)) {
+      throw new BadRequestException(
+        "Split amounts must equal the transaction total amount",
+      );
+    }
+  }
+
+  private assertSplitCategoryValid(
+    category:
+      | {
+          id: string;
+          userId: string;
+          type: CategoryType;
+          deletedAt: Date | null;
+        }
+      | undefined,
+    userId: string,
+    allowedDeletedCategoryIds: Set<string>,
+  ): void {
+    if (!category) throw new NotFoundException("Category not found");
+    if (category.userId !== userId) {
+      throw new ForbiddenException("You do not own this category");
+    }
+    if (category.deletedAt && !allowedDeletedCategoryIds.has(category.id)) {
+      throw new BadRequestException("Category has been deleted");
+    }
+    if (category.type !== CategoryType.EXPENSE) {
+      throw new BadRequestException("Split categories must be of type EXPENSE");
+    }
+  }
+
+  private async assertValidSplitCategories(
+    userId: string,
+    splits: CreateTransactionSplitDto[],
+    allowedDeletedCategoryIds: Set<string>,
+  ): Promise<void> {
+    const uniqueCategoryIds = Array.from(
+      new Set(splits.map((split) => split.categoryId)),
+    );
+    const categories = await this.prisma.category.findMany({
+      where: { id: { in: uniqueCategoryIds } },
+    });
+    const categoryMap = new Map(categories.map((cat) => [cat.id, cat]));
+
+    for (const categoryId of uniqueCategoryIds) {
+      this.assertSplitCategoryValid(
+        categoryMap.get(categoryId),
+        userId,
+        allowedDeletedCategoryIds,
+      );
+    }
+  }
+
+  private async validateAndNormalizeSplits(
+    userId: string,
+    type: TransactionType,
+    totalAmount: number | Prisma.Decimal,
+    splits: CreateTransactionSplitDto[],
+    allowedDeletedCategoryIds: Set<string> = new Set(),
+  ): Promise<NormalizedSplitInput[]> {
+    if (type !== TransactionType.EXPENSE) {
+      throw new BadRequestException(
+        "Splits are only supported for EXPENSE transactions",
+      );
+    }
+
+    if (splits.length < 2) {
+      throw new BadRequestException(
+        "Split transactions must contain at least 2 items",
+      );
+    }
+
+    if (splits.length > MAX_TRANSACTION_SPLITS) {
+      throw new BadRequestException(
+        `Split transactions cannot exceed ${MAX_TRANSACTION_SPLITS} items`,
+      );
+    }
+
+    this.assertSplitAmountsMatchTotal(totalAmount, splits);
+    await this.assertValidSplitCategories(
+      userId,
+      splits,
+      allowedDeletedCategoryIds,
+    );
+
+    return splits.map((split, index) => ({
+      categoryId: split.categoryId,
+      amount: split.amount,
+      note: split.note ?? null,
+      displayOrder: split.displayOrder ?? index,
+    }));
+  }
+
   private async handleIncomeExpense(
     tx: Prisma.TransactionClient,
     userId: string,
     dto: CreateTransactionDto,
     attachmentUrl?: string | null,
+    normalizedSplits?: NormalizedSplitInput[],
   ): Promise<Transaction> {
+    if (normalizedSplits) {
+      const transaction = await tx.transaction.create({
+        data: {
+          type: dto.type,
+          amount: dto.amount,
+          note: dto.note,
+          date: new Date(dto.date),
+          userId,
+          assetId: dto.assetId,
+          categoryId: null,
+          attachmentUrl,
+          splits: {
+            create: normalizedSplits,
+          },
+        },
+        include: TRANSACTION_SPLITS_INCLUDE,
+      });
+
+      await tx.asset.update({
+        where: { id: dto.assetId },
+        data: { balance: { increment: -dto.amount } },
+      });
+      return transaction;
+    }
+
     if (!dto.categoryId)
       throw new BadRequestException("Category is required for income/expense");
     const category = await this.categoryRepository.findById(dto.categoryId);
@@ -304,6 +476,17 @@ export class TransactionService implements OnModuleInit, OnModuleDestroy {
     if (asset.userId !== userId)
       throw new ForbiddenException("You do not own this asset");
 
+    // Validate splits before uploading attachment to avoid orphaned files on 400
+    let normalizedSplits: NormalizedSplitInput[] | undefined;
+    if (dto.splits && dto.splits.length > 0) {
+      normalizedSplits = await this.validateAndNormalizeSplits(
+        userId,
+        dto.type,
+        dto.amount,
+        dto.splits,
+      );
+    }
+
     let attachmentUrl = dto.attachmentUrl;
     if (file) {
       const uploadedUrl = await this.storageService.uploadFile(file);
@@ -319,7 +502,13 @@ export class TransactionService implements OnModuleInit, OnModuleDestroy {
       } else if (dto.type === TransactionType.ADJUSTMENT) {
         return this.handleAdjustment(tx, userId, dto, attachmentUrl);
       } else {
-        return this.handleIncomeExpense(tx, userId, dto, attachmentUrl);
+        return this.handleIncomeExpense(
+          tx,
+          userId,
+          dto,
+          attachmentUrl,
+          normalizedSplits,
+        );
       }
     });
 
@@ -432,8 +621,195 @@ export class TransactionService implements OnModuleInit, OnModuleDestroy {
       if (!category) throw new NotFoundException("Category not found");
       if (category.userId !== userId)
         throw new ForbiddenException("You do not own this category");
+      if (newType === TransactionType.INCOME && category.type !== "INCOME") {
+        throw new BadRequestException("Category must be of type INCOME");
+      }
+      if (newType === TransactionType.EXPENSE && category.type !== "EXPENSE") {
+        throw new BadRequestException("Category must be of type EXPENSE");
+      }
     }
     return categoryId;
+  }
+
+  private assertExistingSplitMetadataUpdateAllowed(
+    tx: TransactionWithSplits,
+    newType: TransactionType,
+    scalarDto: Omit<UpdateTransactionDto, "splits">,
+  ): void {
+    if (newType !== TransactionType.EXPENSE) {
+      throw new BadRequestException(
+        "Cannot change type of a split transaction without clearing splits",
+      );
+    }
+    if (
+      scalarDto.amount !== undefined &&
+      !new Prisma.Decimal(scalarDto.amount).equals(
+        new Prisma.Decimal(tx.amount),
+      )
+    ) {
+      throw new BadRequestException(
+        "Cannot change amount of a split transaction without providing updated splits",
+      );
+    }
+    if (scalarDto.categoryId) {
+      throw new BadRequestException(
+        "Cannot set categoryId on a split transaction without clearing splits",
+      );
+    }
+  }
+
+  private async prepareUpdateSplits(
+    userId: string,
+    tx: TransactionWithSplits,
+    newType: TransactionType,
+    newAmount: number | Prisma.Decimal,
+    scalarDto: Omit<UpdateTransactionDto, "splits">,
+    dtoSplits: CreateTransactionSplitDto[] | undefined,
+  ): Promise<NormalizedSplitInput[] | undefined> {
+    const existingSplits = tx.splits ?? [];
+    const isIncomeOrExpense =
+      newType === TransactionType.INCOME || newType === TransactionType.EXPENSE;
+
+    if (dtoSplits && dtoSplits.length > 0) {
+      const allowedDeletedCategoryIds = new Set<string>(
+        [tx.categoryId, ...existingSplits.map((s) => s.categoryId)].filter(
+          (catId): catId is string => Boolean(catId),
+        ),
+      );
+      return this.validateAndNormalizeSplits(
+        userId,
+        newType,
+        newAmount,
+        dtoSplits,
+        allowedDeletedCategoryIds,
+      );
+    }
+
+    if (dtoSplits?.length === 0) {
+      if (isIncomeOrExpense && !scalarDto.categoryId && !tx.categoryId) {
+        throw new BadRequestException(
+          "Category is required for income/expense",
+        );
+      }
+      return undefined;
+    }
+
+    if (existingSplits.length > 0) {
+      this.assertExistingSplitMetadataUpdateAllowed(tx, newType, scalarDto);
+    }
+
+    return undefined;
+  }
+
+  private buildSplitsUpdateWrite(
+    normalizedSplits: NormalizedSplitInput[] | undefined,
+    isClearingSplits: boolean,
+    hasExistingSplits: boolean,
+  ): Prisma.TransactionUncheckedUpdateInput["splits"] {
+    if (normalizedSplits) {
+      return {
+        deleteMany: {},
+        create: normalizedSplits,
+      };
+    }
+    if (isClearingSplits && hasExistingSplits) {
+      return {
+        deleteMany: {},
+      };
+    }
+    return undefined;
+  }
+
+  private async executeTransactionUpdate(
+    prismaTx: Prisma.TransactionClient,
+    params: {
+      id: string;
+      userId: string;
+      tx: TransactionWithSplits;
+      scalarDto: Omit<UpdateTransactionDto, "splits">;
+      newType: TransactionType;
+      newAmount: number | Prisma.Decimal;
+      newAttachmentUrl: string | null;
+      isSplitAfterUpdate: boolean;
+      isClearingSplits: boolean;
+      splitsWrite: Prisma.TransactionUncheckedUpdateInput["splits"];
+      shouldIncludeSplits: boolean;
+    },
+  ): Promise<Transaction> {
+    const {
+      id,
+      userId,
+      tx,
+      scalarDto,
+      newType,
+      newAmount,
+      newAttachmentUrl,
+      isSplitAfterUpdate,
+      isClearingSplits,
+      splitsWrite,
+      shouldIncludeSplits,
+    } = params;
+
+    if (!tx.deletedAt) {
+      await this.updateBalances(
+        prismaTx,
+        tx.type,
+        tx.amount,
+        tx.assetId,
+        tx.toAssetId,
+        true,
+      );
+    }
+
+    const newAssetId = scalarDto.assetId ?? tx.assetId;
+    const newToAssetId = await this.resolveToAssetId(
+      userId,
+      newType,
+      scalarDto.toAssetId,
+      tx.toAssetId,
+    );
+    const newCategoryId = isSplitAfterUpdate
+      ? null
+      : await this.resolveCategoryId(
+          userId,
+          newType,
+          newToAssetId,
+          scalarDto.categoryId,
+          tx.categoryId,
+        );
+
+    const isIncomeOrExpense =
+      newType === TransactionType.INCOME || newType === TransactionType.EXPENSE;
+    if (isClearingSplits && isIncomeOrExpense && !newCategoryId) {
+      throw new BadRequestException("Category is required for income/expense");
+    }
+
+    await this.updateBalances(
+      prismaTx,
+      newType,
+      newAmount,
+      newAssetId,
+      newToAssetId,
+      false,
+    );
+
+    const updateData: Prisma.TransactionUncheckedUpdateInput = {
+      ...scalarDto,
+      toAssetId: newToAssetId,
+      categoryId: newCategoryId,
+      attachmentUrl: newAttachmentUrl,
+      date: scalarDto.date ? new Date(scalarDto.date) : undefined,
+      deletedAt: null,
+    };
+    if (splitsWrite) {
+      updateData.splits = splitsWrite;
+    }
+
+    return prismaTx.transaction.update({
+      where: { id },
+      data: updateData,
+      ...(shouldIncludeSplits ? { include: TRANSACTION_SPLITS_INCLUDE } : {}),
+    });
   }
 
   async update(
@@ -442,69 +818,60 @@ export class TransactionService implements OnModuleInit, OnModuleDestroy {
     dto: UpdateTransactionDto,
     file?: Express.Multer.File,
   ): Promise<Transaction> {
-    const tx = await this.transactionRepository.findById(id, true);
+    const tx = (await this.transactionRepository.findById(
+      id,
+      true,
+    )) as TransactionWithSplits | null;
     if (!tx) throw new NotFoundException("Transaction not found");
     if (tx.userId !== userId)
       throw new ForbiddenException("You do not own this transaction");
 
+    const hasExistingSplits = (tx.splits ?? []).length > 0;
+    const { splits: dtoSplits, ...scalarDto } = dto;
+    const hasDtoSplits = dtoSplits !== undefined;
+    const isClearingSplits = hasDtoSplits && dtoSplits.length === 0;
+    const newType = scalarDto.type ?? tx.type;
+    const newAmount = scalarDto.amount ?? tx.amount;
+
+    const normalizedSplits = await this.prepareUpdateSplits(
+      userId,
+      tx,
+      newType,
+      newAmount,
+      scalarDto,
+      dtoSplits,
+    );
+
     const newAttachmentUrl = await this.handleAttachmentUpdate(
       tx.attachmentUrl,
-      dto.attachmentUrl,
+      scalarDto.attachmentUrl,
       file,
     );
 
-    const updatedTx = await this.prisma.$transaction(async (prismaTx) => {
-      // Revert old transaction balances
-      if (!tx.deletedAt) {
-        await this.updateBalances(
-          prismaTx,
-          tx.type,
-          tx.amount,
-          tx.assetId,
-          tx.toAssetId,
-          true,
-        );
-      }
+    const isSplitAfterUpdate =
+      Boolean(normalizedSplits) || (!hasDtoSplits && hasExistingSplits);
+    const splitsWrite = this.buildSplitsUpdateWrite(
+      normalizedSplits,
+      isClearingSplits,
+      hasExistingSplits,
+    );
+    const shouldIncludeSplits = hasExistingSplits || hasDtoSplits;
 
-      const newType = dto.type ?? tx.type;
-      const newAmount = dto.amount ?? tx.amount;
-      const newAssetId = dto.assetId ?? tx.assetId;
-      const newToAssetId = await this.resolveToAssetId(
+    const updatedTx = await this.prisma.$transaction((prismaTx) =>
+      this.executeTransactionUpdate(prismaTx, {
+        id,
         userId,
-        newType,
-        dto.toAssetId,
-        tx.toAssetId,
-      );
-      const newCategoryId = await this.resolveCategoryId(
-        userId,
-        newType,
-        newToAssetId,
-        dto.categoryId,
-        tx.categoryId,
-      );
-
-      // Apply new transaction balances
-      await this.updateBalances(
-        prismaTx,
+        tx,
+        scalarDto,
         newType,
         newAmount,
-        newAssetId,
-        newToAssetId,
-        false,
-      );
-
-      return prismaTx.transaction.update({
-        where: { id },
-        data: {
-          ...dto,
-          toAssetId: newToAssetId,
-          categoryId: newCategoryId,
-          attachmentUrl: newAttachmentUrl,
-          date: dto.date ? new Date(dto.date) : undefined,
-          deletedAt: null,
-        },
-      });
-    });
+        newAttachmentUrl,
+        isSplitAfterUpdate,
+        isClearingSplits,
+        splitsWrite,
+        shouldIncludeSplits,
+      }),
+    );
 
     if (updatedTx.attachmentUrl) {
       updatedTx.attachmentUrl = await this.storageService.getSignedUrl(
@@ -571,7 +938,12 @@ export class TransactionService implements OnModuleInit, OnModuleDestroy {
   async findOne(userId: string, id: string) {
     const transaction = await this.prisma.transaction.findFirst({
       where: { id, userId },
-      include: { asset: true, toAsset: true, category: true },
+      include: {
+        asset: true,
+        toAsset: true,
+        category: true,
+        ...TRANSACTION_SPLITS_INCLUDE,
+      },
     });
     if (!transaction) throw new NotFoundException("Transaction not found");
 
