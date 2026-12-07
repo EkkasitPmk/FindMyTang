@@ -88,6 +88,14 @@ export const DrilldownTransactionItem = ({
                 {timeStr}
               </span>
             )}
+            {tx.isSplit && tx.totalAmount !== undefined && (
+              <span className="inline-flex items-center rounded-md bg-surface-secondary px-1.5 py-0.5 text-[0.625rem] font-medium text-secondary-text tabular-nums">
+                {t("splitPartOfReceipt").replace(
+                  "{total}",
+                  formatCurrency(tx.totalAmount),
+                )}
+              </span>
+            )}
           </div>
         </div>
       </div>

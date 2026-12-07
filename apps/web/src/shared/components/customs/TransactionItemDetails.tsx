@@ -4,11 +4,15 @@ import { cn } from "@/shared/lib/utils/core.util";
 import { Button } from "@/shared/components/animate-ui/components/buttons/button";
 import { RotateCcw, Trash } from "lucide-react";
 import { useCachedImageUrl } from "@/shared/lib/hooks/useCachedImageUrl.hook";
-import { getTimeDisplay } from "@/shared/lib/helpers/transaction-item.helper";
+import {
+  getOrderedSplits,
+  getTimeDisplay,
+} from "@/shared/lib/helpers/transaction-item.helper";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
 import { TranslationKey } from "@/shared/lib/configs/translations.config";
+import TransactionSplitBreakdownDetails from "./TransactionSplitBreakdownDetails";
 
-export interface TransactionItemDetailsProps {
+interface TransactionItemDetailsProps {
   transaction: TransactionResponse;
   isIncomeOrExpense: boolean;
   isAdjustment: boolean;
@@ -35,6 +39,7 @@ export function TransactionItemDetails({
   const { t, locale } = useTranslation();
 
   const timeDisplay = getTimeDisplay(transaction.transactionDate, locale, t);
+  const orderedSplits = getOrderedSplits(transaction);
 
   return (
     <div className="px-4 pb-3 text-sm space-y-px">
@@ -54,12 +59,20 @@ export function TransactionItemDetails({
               <p className="font-medium">{transaction.asset?.name || "-"}</p>
             </div>
           )}
-          <div className="flex items-center justify-between">
-            <p className="text-secondary-text capitalize">
-              {t("categoryUppercase")}:
-            </p>
-            <p className="font-medium">{transaction.category?.name || "-"}</p>
-          </div>
+          {orderedSplits.length >= 2 ? (
+            <TransactionSplitBreakdownDetails
+              splits={orderedSplits}
+              locale={locale}
+              t={t}
+            />
+          ) : (
+            <div className="flex items-center justify-between">
+              <p className="text-secondary-text capitalize">
+                {t("categoryUppercase")}:
+              </p>
+              <p className="font-medium">{transaction.category?.name || "-"}</p>
+            </div>
+          )}
         </>
       )}
 

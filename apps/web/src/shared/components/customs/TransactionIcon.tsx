@@ -2,32 +2,49 @@ import React from "react";
 import { ArrowRightLeft, ArrowUpRight, SlidersHorizontal } from "lucide-react";
 import { TransactionResponse } from "@/shared/lib/types/transaction.type";
 import { getCategoryIcon } from "@/shared/lib/configs/category-icons.config";
+import {
+  getOrderedSplits,
+  getPrimarySplitCategory,
+} from "@/shared/lib/helpers/transaction-item.helper";
+import CategoryIconBox from "./CategoryIconBox";
 
-export interface TransactionIconProps {
+interface TransactionIconProps {
   transaction: TransactionResponse;
 }
 
 export function TransactionIcon({
   transaction,
 }: Readonly<TransactionIconProps>) {
-  if (transaction.category?.icon) {
-    const icon = getCategoryIcon(transaction.category.icon);
+  const orderedSplits = getOrderedSplits(transaction);
+  if (orderedSplits.length >= 2) {
+    const primaryCategory = getPrimarySplitCategory(transaction);
+    const fallbackIcon = getCategoryIcon();
+
     return (
-      <span
-        className="rounded-lg p-2 relative inline-flex items-center justify-center overflow-hidden shrink-0"
-        style={{ color: transaction.category.color || "var(--primary-text)" }}
-      >
-        <span
-          className="absolute inset-0 opacity-[0.15]"
-          style={{
-            backgroundColor:
-              transaction.category.color || "var(--primary-text)",
-          }}
-        />
-        <span className="relative flex items-center justify-center">
-          {React.createElement(icon, { size: 18 })}
+      <span className="relative inline-flex shrink-0">
+        {primaryCategory ? (
+          <CategoryIconBox
+            iconName={primaryCategory.icon}
+            color={primaryCategory.color}
+          />
+        ) : (
+          <span className="bg-surface-secondary rounded-lg p-2 text-secondary-text inline-flex items-center justify-center shrink-0">
+            {React.createElement(fallbackIcon, { size: 18 })}
+          </span>
+        )}
+        <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-bold leading-none inline-flex items-center justify-center tabular-nums ring-2 ring-surface">
+          {orderedSplits.length}
         </span>
       </span>
+    );
+  }
+
+  if (transaction.category?.icon) {
+    return (
+      <CategoryIconBox
+        iconName={transaction.category.icon}
+        color={transaction.category.color}
+      />
     );
   }
 
@@ -55,23 +72,11 @@ export function TransactionIcon({
   }
 
   if (transaction.category) {
-    const icon = getCategoryIcon(transaction.category.icon);
     return (
-      <span
-        className="rounded-lg p-2 relative inline-flex items-center justify-center overflow-hidden shrink-0"
-        style={{ color: transaction.category.color || "var(--primary-text)" }}
-      >
-        <span
-          className="absolute inset-0 opacity-[0.15]"
-          style={{
-            backgroundColor:
-              transaction.category.color || "var(--primary-text)",
-          }}
-        />
-        <span className="relative flex items-center justify-center">
-          {React.createElement(icon, { size: 18 })}
-        </span>
-      </span>
+      <CategoryIconBox
+        iconName={transaction.category.icon}
+        color={transaction.category.color}
+      />
     );
   }
 

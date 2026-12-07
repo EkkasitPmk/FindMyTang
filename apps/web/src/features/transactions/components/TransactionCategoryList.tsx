@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { cn } from "@/shared/lib/utils/core.util";
 import { Plus } from "lucide-react";
 import { getCategoryIcon } from "@/shared/lib/configs/category-icons.config";
@@ -21,6 +21,8 @@ interface TransactionCategoryListProps {
   isLoadingCategoryList?: boolean;
   label?: string;
   containerClassName?: string;
+  headerAction?: ReactNode;
+  hideLabel?: boolean;
 }
 
 export default function TransactionCategoryList({
@@ -31,6 +33,8 @@ export default function TransactionCategoryList({
   isLoadingCategoryList = false,
   label,
   containerClassName,
+  headerAction,
+  hideLabel = false,
 }: Readonly<TransactionCategoryListProps>) {
   const { t } = useTranslation();
   const paddingClass = containerClassName ?? "px-4 lg:px-0";
@@ -44,9 +48,14 @@ export default function TransactionCategoryList({
 
   return (
     <section className={cn("space-y-1", paddingClass)}>
-      <p className="text-sm text-secondary-text font-semibold">
-        {label ?? t("categoryUppercase")}
-      </p>
+      {!hideLabel && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-secondary-text font-semibold">
+            {label ?? t("categoryUppercase")}
+          </p>
+          {headerAction}
+        </div>
+      )}
       {isLoadingCategoryList ? (
         <div className="grid grid-cols-4 gap-y-2 overflow-auto max-h-[24dvh]">
           {SKELETON_CATEGORIES.map((id) => (

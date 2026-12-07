@@ -114,6 +114,29 @@ describe("transaction-form.hook", () => {
         expect.anything(),
       );
     });
+
+    it("does not overwrite categoryId when isSplitMode is enabled", () => {
+      const setValue = vi.fn();
+      renderHook(() =>
+        useTransactionFormSync({
+          transactionType: "EXPENSE",
+          activeCategoryId: "cat-1",
+          watchCategoryId: undefined,
+          activeAssetId: "asset-1",
+          watchAssetId: "asset-1",
+          activeAssetToId: null,
+          watchToAssetId: undefined,
+          isSplitMode: true,
+          setValue,
+        }),
+      );
+
+      expect(setValue).not.toHaveBeenCalledWith(
+        "categoryId",
+        expect.anything(),
+        expect.anything(),
+      );
+    });
   });
 
   describe("useTransactionInitialization", () => {
@@ -142,6 +165,7 @@ describe("transaction-form.hook", () => {
       const setPrevTypeParam = vi.fn();
       const resolveDefaultTransactionType = vi.fn().mockReturnValue("EXPENSE");
       const convertAmountToDigits = vi.fn().mockReturnValue("25000");
+      const onHydrateSplits = vi.fn();
 
       renderHook(() =>
         useTransactionInitialization({
@@ -159,6 +183,7 @@ describe("transaction-form.hook", () => {
           setPrevTypeParam,
           resolveDefaultTransactionType,
           convertAmountToDigits,
+          onHydrateSplits,
         }),
       );
 
@@ -169,6 +194,7 @@ describe("transaction-form.hook", () => {
         new Date("2026-05-10T12:00:00.000Z"),
       );
       expect(setRemovedAttachment).toHaveBeenCalledWith(false);
+      expect(onHydrateSplits).toHaveBeenCalledWith(mockTx);
     });
 
     it("resets state when switching from existingTx back to new transaction", () => {
@@ -182,6 +208,7 @@ describe("transaction-form.hook", () => {
       const setPrevTypeParam = vi.fn();
       const resolveDefaultTransactionType = vi.fn().mockReturnValue("EXPENSE");
       const convertAmountToDigits = vi.fn().mockReturnValue("");
+      const onHydrateSplits = vi.fn();
 
       renderHook(() =>
         useTransactionInitialization({
@@ -199,6 +226,7 @@ describe("transaction-form.hook", () => {
           setPrevTypeParam,
           resolveDefaultTransactionType,
           convertAmountToDigits,
+          onHydrateSplits,
         }),
       );
 
@@ -211,6 +239,7 @@ describe("transaction-form.hook", () => {
         "INCOME",
       );
       expect(setPrevTypeParam).toHaveBeenCalledWith("INCOME");
+      expect(onHydrateSplits).toHaveBeenCalledWith(undefined);
     });
 
     it("syncs transaction type when typeParam changes in new transaction mode", () => {

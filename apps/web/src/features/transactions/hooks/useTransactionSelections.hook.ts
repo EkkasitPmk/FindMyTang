@@ -25,6 +25,8 @@ interface UseTransactionSelectionsParams {
   setValue: UseFormSetValue<CreateTransactionFormValues>;
   initialAssets?: Asset[];
   initialCategories?: Category[];
+  isSplitMode?: boolean;
+  activeSplitCategoryIds?: string[];
 }
 
 export function useTransactionSelections({
@@ -35,6 +37,8 @@ export function useTransactionSelections({
   setValue,
   initialAssets,
   initialCategories,
+  isSplitMode = false,
+  activeSplitCategoryIds,
 }: UseTransactionSelectionsParams) {
   const {
     data: categories,
@@ -50,17 +54,29 @@ export function useTransactionSelections({
   const targetCategoryType =
     transactionType === "TRANSFER" ? "EXPENSE" : (transactionType as string);
   const recentCategoryType = resolveRecentCategoryType(transactionType);
+  const activeSplitCategoryIdSet = useMemo(
+    () => new Set(activeSplitCategoryIds ?? []),
+    [activeSplitCategoryIds],
+  );
   const filteredCategories = useMemo(() => {
     const raw =
       categories?.filter(
         (category) =>
           category.type === targetCategoryType &&
-          (!category.deletedAt || category.id === watchCategoryId),
+          (!category.deletedAt ||
+            category.id === watchCategoryId ||
+            activeSplitCategoryIdSet.has(category.id)),
       ) || [];
     return recentCategoryType
       ? sortByRecent(raw, getRecentCategoryIds(recentCategoryType))
       : raw;
-  }, [categories, targetCategoryType, recentCategoryType, watchCategoryId]);
+  }, [
+    categories,
+    targetCategoryType,
+    recentCategoryType,
+    watchCategoryId,
+    activeSplitCategoryIdSet,
+  ]);
   const safeAssets = useMemo(() => {
     const raw =
       assets?.filter(
@@ -107,6 +123,7 @@ export function useTransactionSelections({
     watchAssetId,
     activeAssetToId,
     watchToAssetId,
+    isSplitMode,
     setValue,
   });
 
