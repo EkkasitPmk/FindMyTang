@@ -14,6 +14,11 @@ export default function TransactionPageSkeleton() {
           <div className="px-4 lg:px-0">
             <Skeleton className="h-10 w-full rounded-lg" />
           </div>
+          <div className="mt-3 flex items-center gap-1.5 overflow-hidden px-4 py-0.5 lg:px-0">
+            <Skeleton className="h-8 w-28 shrink-0 rounded-full" />
+            <Skeleton className="h-8 w-24 shrink-0 rounded-full" />
+            <Skeleton className="h-8 w-20 shrink-0 rounded-full" />
+          </div>
           <div className="mt-3 space-y-4">
             <div className="flex min-h-10 items-center justify-center">
               <Skeleton className="h-10 w-60 rounded-lg" />

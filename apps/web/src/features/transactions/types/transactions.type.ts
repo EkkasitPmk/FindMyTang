@@ -101,3 +101,33 @@ export interface ResolvedPresetFormPatch {
   transactionDate: Date;
   missingRefs: PresetMissingRef[];
 }
+
+export interface PresetFormDraft {
+  type: TransactionType;
+  amount: number;
+  assetId: string | null;
+  assetName: string | null;
+  toAssetId: string | null;
+  toAssetName: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  note: string;
+  defaultTime: string;
+}
+
+export interface PresetDialogInitialState {
+  label: string;
+  lockAmount: boolean;
+  amountInput: string;
+  timeMode: "now" | "fixed";
+  fixedTime: string;
+  note: string;
+  previewText: string;
+}
+
+export type PersistPresetDialogResult =
+  | { ok: true; toastKey: "presetSavedSuccess" | "presetUpdatedSuccess" }
+  | {
+      ok: false;
+      toastKey: "presetLimitReached" | "presetSaveError" | null;
+    };

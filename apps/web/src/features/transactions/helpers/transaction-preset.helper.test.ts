@@ -8,12 +8,19 @@ import {
   MAX_TRANSACTION_PRESETS,
   TRANSACTION_PRESETS_CHANGED_EVENT,
 } from "../configs/transactions.config";
-import type { TransactionPreset } from "../types/transactions.type";
+import type {
+  PresetFormDraft,
+  TransactionPreset,
+} from "../types/transactions.type";
 import {
   buildDefaultPresetLabel,
+  buildPresetDialogInitialState,
+  buildPresetPreviewSummary,
   deleteTransactionPreset,
   getPresetStorageKey,
+  isPresetAmountInputInvalid,
   isValidFixedTime,
+  persistPresetDialogForm,
   readTransactionPresets,
   resolvePresetAmountAction,
   resolvePresetDate,
@@ -207,8 +214,23 @@ describe("transaction-preset.helper", () => {
       expect(updatedMeta.ok).toBe(true);
       if (updatedMeta.ok) {
         expect(updatedMeta.preset.label).toBe("ออม Dime");
+        expect(updatedMeta.preset.amount).toBe(210);
         expect(updatedMeta.preset.assetId).toBe("scb");
+        expect(updatedMeta.preset.fixedTime).toBe("07:00");
         expect(updatedMeta.preset.note).toBeNull();
+      }
+
+      const clearedNullable = updateTransactionPreset(a.preset.id, {
+        amount: null,
+        fixedTime: null,
+        note: null,
+      });
+      expect(clearedNullable.ok).toBe(true);
+      if (clearedNullable.ok) {
+        expect(clearedNullable.preset.amount).toBeNull();
+        expect(clearedNullable.preset.fixedTime).toBeNull();
+        expect(clearedNullable.preset.note).toBeNull();
+        expect(clearedNullable.preset.assetId).toBe("scb");
       }
     });
 
@@ -661,6 +683,324 @@ describe("transaction-preset.helper", () => {
           fallbackLabel: "Quick Preset",
         }),
       ).toBe("Quick Preset");
+    });
+  });
+
+  describe("buildPresetPreviewSummary", () => {
+    it("formats preview summaries for internal/external transfers, expense/income, and adjustment", () => {
+      expect(
+        buildPresetPreviewSummary({
+          typeLabel: "โอนเงิน",
+          type: "TRANSFER",
+          assetName: "KBank",
+          toAssetId: "dime",
+          toAssetName: "Dime",
+          categoryName: null,
+          externalLabel: "บัญชีภายนอก",
+        }),
+      ).toBe("โอนเงิน · KBank → Dime");
+
+      expect(
+        buildPresetPreviewSummary({
+          typeLabel: "โอนเงิน",
+          type: "TRANSFER",
+          assetName: "KBank",
+          toAssetId: null,
+          toAssetName: null,
+          categoryName: null,
+          externalLabel: "บัญชีภายนอก",
+        }),
+      ).toBe("โอนเงิน · KBank");
+
+      expect(
+        buildPresetPreviewSummary({
+          typeLabel: "โอนเงิน",
+          type: "TRANSFER",
+          assetName: null,
+          toAssetId: null,
+          toAssetName: null,
+          categoryName: null,
+          externalLabel: "บัญชีภายนอก",
+        }),
+      ).toBe("โอนเงิน");
+
+      expect(
+        buildPresetPreviewSummary({
+          typeLabel: "โอนเงิน",
+          type: "TRANSFER",
+          assetName: "KBank",
+          toAssetId: EXTERNAL_PRESET_ASSET_ID,
+          toAssetName: null,
+          categoryName: "Personal",
+          externalLabel: "บัญชีภายนอก",
+        }),
+      ).toBe("โอนเงิน · KBank → บัญชีภายนอก · Personal");
+
+      expect(
+        buildPresetPreviewSummary({
+          typeLabel: "รายจ่าย",
+          type: "EXPENSE",
+          assetName: "เงินสด",
+          toAssetId: null,
+          toAssetName: null,
+          categoryName: "Food",
+          externalLabel: "บัญชีภายนอก",
+        }),
+      ).toBe("รายจ่าย · เงินสด · Food");
+
+      expect(
+        buildPresetPreviewSummary({
+          typeLabel: "รายรับ",
+          type: "INCOME",
+          assetName: "KBank",
+          toAssetId: null,
+          toAssetName: null,
+          categoryName: "Grab Rider",
+          externalLabel: "บัญชีภายนอก",
+        }),
+      ).toBe("รายรับ · KBank · Grab Rider");
+
+      expect(
+        buildPresetPreviewSummary({
+          typeLabel: "ปรับยอด",
+          type: "ADJUSTMENT",
+          assetName: null,
+          toAssetId: null,
+          toAssetName: null,
+          categoryName: null,
+          externalLabel: "บัญชีภายนอก",
+        }),
+      ).toBe("ปรับยอด");
+    });
+  });
+
+  describe("dialog initial state & submit helpers", () => {
+    const sampleDraft: PresetFormDraft = {
+      type: "TRANSFER",
+      amount: 210,
+      assetId: "kbank",
+      assetName: "KBank",
+      toAssetId: "dime",
+      toAssetName: "Dime",
+      categoryId: null,
+      categoryName: null,
+      note: "ออมรายสัปดาห์ 1 ปี",
+      defaultTime: "07:00",
+    };
+
+    it("validates locked vs unlocked amount inputs", () => {
+      expect(isPresetAmountInputInvalid(false, "")).toBe(false);
+      expect(isPresetAmountInputInvalid(true, "")).toBe(true);
+      expect(isPresetAmountInputInvalid(true, "0")).toBe(true);
+      expect(isPresetAmountInputInvalid(true, "abc")).toBe(true);
+      expect(isPresetAmountInputInvalid(true, "210")).toBe(false);
+    });
+
+    it("builds initial dialog state for create and edit modes", () => {
+      const createFixed = buildPresetDialogInitialState({
+        draft: sampleDraft,
+        presetToEdit: null,
+        typeLabel: "โอนเงิน",
+        externalLabel: "บัญชีภายนอก",
+        resolveAssetName: () => null,
+        resolveCategoryName: () => null,
+      });
+      expect(createFixed).toEqual({
+        label: "ออมรายสัปดาห์ 1 ปี",
+        lockAmount: true,
+        amountInput: "210",
+        timeMode: "now",
+        fixedTime: "07:00",
+        note: "ออมรายสัปดาห์ 1 ปี",
+        previewText: "โอนเงิน · KBank → Dime",
+      });
+
+      const createUnfixed = buildPresetDialogInitialState({
+        draft: { ...sampleDraft, amount: 0, note: "", defaultTime: "invalid" },
+        presetToEdit: null,
+        typeLabel: "โอนเงิน",
+        externalLabel: "บัญชีภายนอก",
+        resolveAssetName: () => null,
+        resolveCategoryName: () => null,
+      });
+      expect(createUnfixed).toMatchObject({
+        label: "KBank → Dime",
+        lockAmount: false,
+        amountInput: "",
+        timeMode: "now",
+        fixedTime: "07:00",
+        note: "",
+      });
+
+      const editState = buildPresetDialogInitialState({
+        draft: sampleDraft,
+        presetToEdit: {
+          id: "p1",
+          label: "ออม 210",
+          type: "TRANSFER",
+          amount: null,
+          assetId: "kbank",
+          toAssetId: "dime",
+          categoryId: null,
+          note: null,
+          fixedTime: "08:30",
+          createdAt: "2026-12-09T00:00:00.000Z",
+        },
+        typeLabel: "โอนเงิน",
+        externalLabel: "บัญชีภายนอก",
+        resolveAssetName: (id) => (id === "kbank" ? "KBank" : "Dime"),
+        resolveCategoryName: () => null,
+      });
+      expect(editState).toMatchObject({
+        label: "ออม 210",
+        lockAmount: false,
+        amountInput: "",
+        timeMode: "fixed",
+        fixedTime: "08:30",
+        note: "",
+        previewText: "โอนเงิน · KBank → Dime",
+      });
+    });
+
+    it("persists create, edit, validation, limit, and storage error paths cleanly", () => {
+      // Validation failures return null toastKey (handled inline by form)
+      expect(
+        persistPresetDialogForm({
+          draft: sampleDraft,
+          presetToEdit: null,
+          label: "  ",
+          lockAmount: true,
+          amountInput: "210",
+          timeMode: "now",
+          fixedTime: "07:00",
+          note: "",
+          isGuest: false,
+        }),
+      ).toEqual({ ok: false, toastKey: null });
+
+      expect(
+        persistPresetDialogForm({
+          draft: sampleDraft,
+          presetToEdit: null,
+          label: "Valid",
+          lockAmount: true,
+          amountInput: "0",
+          timeMode: "now",
+          fixedTime: "07:00",
+          note: "",
+          isGuest: false,
+        }),
+      ).toEqual({ ok: false, toastKey: null });
+
+      // Create TRANSFER preset with fixed time
+      expect(
+        persistPresetDialogForm({
+          draft: sampleDraft,
+          presetToEdit: null,
+          label: "ออมอาทิตย์ละ 210",
+          lockAmount: true,
+          amountInput: "210",
+          timeMode: "fixed",
+          fixedTime: "07:00",
+          note: "ออมรายสัปดาห์ 1 ปี",
+          isGuest: false,
+        }),
+      ).toEqual({ ok: true, toastKey: "presetSavedSuccess" });
+
+      const created = readTransactionPresets(false)[0];
+      expect(created).toMatchObject({
+        label: "ออมอาทิตย์ละ 210",
+        amount: 210,
+        fixedTime: "07:00",
+      });
+
+      // Create EXPENSE unfixed preset with now time
+      expect(
+        persistPresetDialogForm({
+          draft: { ...sampleDraft, type: "EXPENSE", toAssetId: null },
+          presetToEdit: null,
+          label: "ข้าวเที่ยง",
+          lockAmount: false,
+          amountInput: "",
+          timeMode: "now",
+          fixedTime: "07:00",
+          note: "  ",
+          isGuest: false,
+        }),
+      ).toEqual({ ok: true, toastKey: "presetSavedSuccess" });
+
+      // Edit existing preset
+      expect(
+        persistPresetDialogForm({
+          draft: sampleDraft,
+          presetToEdit: created,
+          label: "ออม Dime 210",
+          lockAmount: true,
+          amountInput: "210",
+          timeMode: "fixed",
+          fixedTime: "07:30",
+          note: "ออม 1 ปี",
+          isGuest: false,
+        }),
+      ).toEqual({ ok: true, toastKey: "presetUpdatedSuccess" });
+
+      // Edit missing preset -> presetSaveError
+      expect(
+        persistPresetDialogForm({
+          draft: sampleDraft,
+          presetToEdit: { ...created, id: "missing-id" },
+          label: "Missing",
+          lockAmount: false,
+          amountInput: "",
+          timeMode: "now",
+          fixedTime: "07:00",
+          note: "",
+          isGuest: false,
+        }),
+      ).toEqual({ ok: false, toastKey: "presetSaveError" });
+
+      // Storage write failure -> presetSaveError
+      const setSpy = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+          throw new Error("QuotaExceededError");
+        });
+      expect(
+        persistPresetDialogForm({
+          draft: sampleDraft,
+          presetToEdit: null,
+          label: "Storage Fail",
+          lockAmount: false,
+          amountInput: "",
+          timeMode: "now",
+          fixedTime: "07:00",
+          note: "",
+          isGuest: false,
+        }),
+      ).toEqual({ ok: false, toastKey: "presetSaveError" });
+      setSpy.mockRestore();
+
+      // Limit reached -> presetLimitReached
+      for (
+        let i = readTransactionPresets(false).length;
+        i < MAX_TRANSACTION_PRESETS;
+        i++
+      ) {
+        saveTransactionPreset({ label: `Fill ${i}`, type: "EXPENSE" }, false);
+      }
+      expect(
+        persistPresetDialogForm({
+          draft: sampleDraft,
+          presetToEdit: null,
+          label: "Too Many",
+          lockAmount: false,
+          amountInput: "",
+          timeMode: "now",
+          fixedTime: "07:00",
+          note: "",
+          isGuest: false,
+        }),
+      ).toEqual({ ok: false, toastKey: "presetLimitReached" });
     });
   });
 });

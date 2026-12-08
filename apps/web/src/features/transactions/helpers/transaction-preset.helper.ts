@@ -11,7 +11,10 @@ import {
 } from "../configs/transactions.config";
 import type {
   AmountOrigin,
+  PersistPresetDialogResult,
   PresetAmountAction,
+  PresetDialogInitialState,
+  PresetFormDraft,
   PresetMissingRef,
   ResolvedPresetFormPatch,
   ResolvePresetFormContext,
@@ -236,23 +239,16 @@ export const updateTransactionPreset = (
   if (index === -1) return { ok: false, reason: "not_found" };
 
   const existing = current[index];
-  const nextLabel =
-    patch.label === undefined
-      ? existing.label
-      : normalizePresetLabel(patch.label);
+  const nextLabel = normalizePresetLabel(patch.label ?? existing.label);
 
   if (!nextLabel) return { ok: false, reason: "invalid_label" };
 
+  const definedPatch = Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  );
   const mergedFields = normalizePresetFields(existing.type, {
-    amount: patch.amount === undefined ? existing.amount : patch.amount,
-    assetId: patch.assetId === undefined ? existing.assetId : patch.assetId,
-    toAssetId:
-      patch.toAssetId === undefined ? existing.toAssetId : patch.toAssetId,
-    categoryId:
-      patch.categoryId === undefined ? existing.categoryId : patch.categoryId,
-    note: patch.note === undefined ? existing.note : patch.note,
-    fixedTime:
-      patch.fixedTime === undefined ? existing.fixedTime : patch.fixedTime,
+    ...existing,
+    ...definedPatch,
   });
 
   const updated: TransactionPreset = {
@@ -492,21 +488,204 @@ export const buildDefaultPresetLabel = (params: {
   const noteLabel = normalizePresetLabel(params.note);
   if (noteLabel) return noteLabel;
 
-  const assetName = params.assetName?.trim();
-  const targetName = params.isExternalTransfer
-    ? params.externalLabel?.trim()
-    : params.toAssetName?.trim();
+  const assetName = normalizeOptionalText(params.assetName);
+  const targetName = normalizeOptionalText(
+    params.isExternalTransfer ? params.externalLabel : params.toAssetName,
+  );
 
   if (params.type === "TRANSFER" && assetName && targetName) {
     return `${assetName} → ${targetName}`.slice(0, MAX_PRESET_LABEL_LENGTH);
   }
 
-  const categoryName = params.categoryName?.trim();
+  const categoryName = normalizeOptionalText(params.categoryName);
   if ((params.type === "EXPENSE" || params.type === "INCOME") && categoryName) {
     return categoryName.slice(0, MAX_PRESET_LABEL_LENGTH);
   }
 
-  return (assetName || params.fallbackLabel)
+  return (assetName ?? params.fallbackLabel)
     .trim()
     .slice(0, MAX_PRESET_LABEL_LENGTH);
+};
+
+export const buildPresetPreviewSummary = (params: {
+  typeLabel: string;
+  type: TransactionType;
+  assetName: string | null;
+  toAssetId: string | null;
+  toAssetName: string | null;
+  categoryName: string | null;
+  externalLabel: string;
+}): string => {
+  const parts: string[] = [params.typeLabel];
+
+  if (params.type === "TRANSFER") {
+    const targetName =
+      params.toAssetId === EXTERNAL_PRESET_ASSET_ID
+        ? params.externalLabel
+        : params.toAssetName;
+    if (params.assetName && targetName) {
+      parts.push(`${params.assetName} → ${targetName}`);
+    } else if (params.assetName) {
+      parts.push(params.assetName);
+    }
+    if (params.toAssetId === EXTERNAL_PRESET_ASSET_ID && params.categoryName) {
+      parts.push(params.categoryName);
+    }
+    return parts.join(" · ");
+  }
+
+  if (params.assetName) parts.push(params.assetName);
+  if (
+    (params.type === "EXPENSE" || params.type === "INCOME") &&
+    params.categoryName
+  ) {
+    parts.push(params.categoryName);
+  }
+  return parts.join(" · ");
+};
+
+export const isPresetAmountInputInvalid = (
+  lockAmount: boolean,
+  amountInput: string,
+): boolean => {
+  if (!lockAmount) return false;
+  const parsed = Number(amountInput);
+  return !amountInput.trim() || !Number.isFinite(parsed) || parsed <= 0;
+};
+
+export const buildPresetDialogInitialState = (params: {
+  draft: PresetFormDraft;
+  presetToEdit: TransactionPreset | null;
+  typeLabel: string;
+  externalLabel: string;
+  resolveAssetName: (id: string | null) => string | null;
+  resolveCategoryName: (id: string | null) => string | null;
+}): PresetDialogInitialState => {
+  const {
+    draft,
+    presetToEdit,
+    typeLabel,
+    externalLabel,
+    resolveAssetName,
+    resolveCategoryName,
+  } = params;
+
+  const effectiveType = presetToEdit?.type ?? draft.type;
+  const draftAmount = draft.amount > 0 ? draft.amount : null;
+  const initialAmount = presetToEdit ? presetToEdit.amount : draftAmount;
+  const defaultFixedTime = isValidFixedTime(draft.defaultTime)
+    ? draft.defaultTime
+    : "07:00";
+
+  const label =
+    presetToEdit?.label ??
+    buildDefaultPresetLabel({
+      type: draft.type,
+      note: draft.note,
+      assetName: draft.assetName,
+      toAssetName: draft.toAssetName,
+      isExternalTransfer: draft.toAssetId === EXTERNAL_PRESET_ASSET_ID,
+      externalLabel,
+      categoryName: draft.categoryName,
+      fallbackLabel: typeLabel,
+    });
+
+  const previewSource = presetToEdit
+    ? {
+        assetName: resolveAssetName(presetToEdit.assetId),
+        toAssetId: presetToEdit.toAssetId,
+        toAssetName: resolveAssetName(presetToEdit.toAssetId),
+        categoryName: resolveCategoryName(presetToEdit.categoryId),
+      }
+    : {
+        assetName: draft.assetName,
+        toAssetId: draft.toAssetId,
+        toAssetName: draft.toAssetName,
+        categoryName: draft.categoryName,
+      };
+
+  const previewText = buildPresetPreviewSummary({
+    typeLabel,
+    type: effectiveType,
+    ...previewSource,
+    externalLabel,
+  });
+
+  return {
+    label,
+    lockAmount: initialAmount !== null,
+    amountInput: initialAmount !== null ? String(initialAmount) : "",
+    timeMode: presetToEdit?.fixedTime ? "fixed" : "now",
+    fixedTime: presetToEdit?.fixedTime ?? defaultFixedTime,
+    note: presetToEdit ? (presetToEdit.note ?? "") : draft.note,
+    previewText,
+  };
+};
+
+export const persistPresetDialogForm = (params: {
+  draft: PresetFormDraft;
+  presetToEdit: TransactionPreset | null;
+  label: string;
+  lockAmount: boolean;
+  amountInput: string;
+  timeMode: "now" | "fixed";
+  fixedTime: string;
+  note: string;
+  isGuest: boolean;
+}): PersistPresetDialogResult => {
+  const trimmedLabel = params.label.trim();
+  if (
+    !trimmedLabel ||
+    isPresetAmountInputInvalid(params.lockAmount, params.amountInput)
+  ) {
+    return { ok: false, toastKey: null };
+  }
+
+  const nextAmount = params.lockAmount ? Number(params.amountInput) : null;
+  const nextFixedTime =
+    params.timeMode === "fixed" && isValidFixedTime(params.fixedTime)
+      ? params.fixedTime
+      : null;
+  const nextNote = params.note.trim() || null;
+
+  if (params.presetToEdit) {
+    const updated = updateTransactionPreset(
+      params.presetToEdit.id,
+      {
+        label: trimmedLabel,
+        amount: nextAmount,
+        fixedTime: nextFixedTime,
+        note: nextNote,
+      },
+      params.isGuest,
+    );
+    return updated.ok
+      ? { ok: true, toastKey: "presetUpdatedSuccess" }
+      : { ok: false, toastKey: "presetSaveError" };
+  }
+
+  const saved = saveTransactionPreset(
+    {
+      label: trimmedLabel,
+      type: params.draft.type,
+      amount: nextAmount,
+      assetId: params.draft.assetId,
+      toAssetId:
+        params.draft.type === "TRANSFER" ? params.draft.toAssetId : null,
+      categoryId: params.draft.categoryId,
+      note: nextNote,
+      fixedTime: nextFixedTime,
+    },
+    params.isGuest,
+  );
+
+  if (saved.ok) return { ok: true, toastKey: "presetSavedSuccess" };
+
+  return {
+    ok: false,
+    toastKey:
+      saved.reason === "limit_reached"
+        ? "presetLimitReached"
+        : "presetSaveError",
+  };
 };

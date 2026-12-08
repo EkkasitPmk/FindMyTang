@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import {
   TabsContent,
   TabsContents,
@@ -10,6 +10,7 @@ import ChooseADate from "./ChooseADate";
 
 interface TransactionTypeContentProps {
   options: Array<{ label: string; value: string }>;
+  presetBar?: ReactNode;
   amount: ComponentProps<typeof TransactionAmountField>;
   selection: ComponentProps<typeof TransactionSelectionFields>;
   moreDetails: Omit<
@@ -21,25 +22,29 @@ interface TransactionTypeContentProps {
 
 export default function TransactionTypeContent({
   options,
+  presetBar,
   amount,
   selection,
   moreDetails,
   datePicker,
 }: Readonly<TransactionTypeContentProps>) {
   return (
-    <TabsContents>
-      {options.map((option) => (
-        <TabsContent key={option.value} value={option.value}>
-          <div className="space-y-4">
-            <TransactionAmountField {...amount} />
-            <TransactionSelectionFields {...selection} />
-            <TransactionMoreDetails
-              {...moreDetails}
-              datePicker={<ChooseADate {...datePicker} />}
-            />
-          </div>
-        </TabsContent>
-      ))}
-    </TabsContents>
+    <>
+      {presetBar}
+      <TabsContents>
+        {options.map((option) => (
+          <TabsContent key={option.value} value={option.value}>
+            <div className="space-y-4">
+              <TransactionAmountField {...amount} />
+              <TransactionSelectionFields {...selection} />
+              <TransactionMoreDetails
+                {...moreDetails}
+                datePicker={<ChooseADate {...datePicker} />}
+              />
+            </div>
+          </TabsContent>
+        ))}
+      </TabsContents>
+    </>
   );
 }
