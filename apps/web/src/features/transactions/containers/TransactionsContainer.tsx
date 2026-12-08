@@ -20,10 +20,14 @@ import TransactionModals from "../components/TransactionModals";
 import TransactionHeader from "../components/TransactionHeader";
 import TransactionTypeTabs from "../components/TransactionTypeTabs";
 import TransactionTypeContent from "../components/TransactionTypeContent";
+import TransactionPresetBar from "../components/TransactionPresetBar";
 import { useTransactionInitialization } from "../hooks/transaction-form.hook";
 import { useConfirmModal } from "@/shared/lib/hooks/useConfirmModal.hook";
 import { useModalState } from "@/shared/lib/hooks/useModalState.hook";
-import { convertAmountToDigits } from "@/shared/lib/utils/currency.util";
+import {
+  convertAmountToDigits,
+  parseAmountDigits,
+} from "@/shared/lib/utils/currency.util";
 import { formatDisplayDate } from "@/shared/lib/helpers/date.helper";
 import { th, enUS } from "date-fns/locale";
 import {
@@ -36,8 +40,19 @@ import {
   isCategoryType,
   getLoadingModalProps,
 } from "../helpers/transaction.helper";
+import {
+  resolvePresetAmountAction,
+  resolvePresetFormPatch,
+  useTransactionPresets,
+} from "../helpers/transaction-preset.helper";
 import { cn } from "@/shared/lib/utils/core.util";
 import { TransactionType } from "@/shared/lib/types/transaction.type";
+import type {
+  AmountOrigin,
+  PresetFormDraft,
+  TransactionPreset,
+} from "../types/transactions.type";
+import { useGuestStore } from "@/shared/lib/storages/guest.storage";
 import { useTransactionAttachment } from "../hooks/useTransactionAttachment.hook";
 import { useTransactionDate } from "../hooks/useTransactionDate.hook";
 import { useTransactionAmount } from "../hooks/useTransactionAmount.hook";
@@ -102,6 +117,10 @@ export default function TransactionsContainer({
     useState(false);
   const [pendingSubmission, setPendingSubmission] =
     useState<CreateTransactionFormValues | null>(null);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [amountOrigin, setAmountOrigin] = useState<AmountOrigin>("empty");
+  const isGuest = useGuestStore((state) => state.isGuest);
+  const allPresets = useTransactionPresets(isGuest);
   const {
     file,
     setFile,
@@ -207,6 +226,7 @@ export default function TransactionsContainer({
     handleOpenCalendar,
     handleConfirmDate,
     handlePresetClick,
+    applyDate,
   } = useTransactionDate(date, setValue);
 
   useTransactionInitialization({
@@ -247,6 +267,8 @@ export default function TransactionsContainer({
         setRemovedAttachment(false);
         setIsPhotoMenuOpen(false);
         resetSplits();
+        setActivePresetId(null);
+        setAmountOrigin("empty");
       }
       router.refresh();
     },
@@ -334,6 +356,8 @@ export default function TransactionsContainer({
     setRemovedAttachment(false);
     setIsPhotoMenuOpen(false);
     resetSplits();
+    setActivePresetId(null);
+    setAmountOrigin("empty");
   };
 
   const displayDate = formatDisplayDate(date, true, locale, t);
@@ -402,6 +426,8 @@ export default function TransactionsContainer({
   const handleAmountInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     handleTopAmountManualEdit();
     handleCurrencyInput(event);
+    const parsedDigits = parseAmountDigits(event.target.value);
+    setAmountOrigin(parsedDigits.length > 0 ? "manual" : "empty");
   };
 
   const handleTransactionTypeChange = (val: string) => {
@@ -409,11 +435,120 @@ export default function TransactionsContainer({
     const nextType = val as TransactionType;
     handleTypeTabChange(nextType, Boolean(editId));
     setTransactionType(nextType);
+    setActivePresetId(null);
     clearErrors();
     if (nextType === "TRANSFER") {
       const initialCategory =
         existingTx?.type === "TRANSFER" ? (existingTx.categoryId ?? "") : "";
       setValue("categoryId", initialCategory);
+    }
+  };
+
+  const typePresets = useMemo(
+    () => allPresets.filter((preset) => preset.type === transactionType),
+    [allPresets, transactionType],
+  );
+
+  const assetNameMap = useMemo(
+    () => new Map(safeAssets.map((asset) => [asset.id, asset.name])),
+    [safeAssets],
+  );
+  const categoryNameMap = useMemo(
+    () =>
+      new Map(
+        filteredCategories.map((category) => [category.id, category.name]),
+      ),
+    [filteredCategories],
+  );
+
+  const resolveAssetName = useCallback(
+    (id: string | null) => (id ? (assetNameMap.get(id) ?? null) : null),
+    [assetNameMap],
+  );
+  const resolveCategoryName = useCallback(
+    (id: string | null) => (id ? (categoryNameMap.get(id) ?? null) : null),
+    [categoryNameMap],
+  );
+
+  const presetDraft = useMemo<PresetFormDraft>(() => {
+    const hours = String(date.getHours()).padStart(2, "0");
+    const minutes = String(date.getMinutes()).padStart(2, "0");
+    return {
+      type: transactionType,
+      amount: currentAmountValue,
+      assetId: watchAssetId || null,
+      assetName: resolveAssetName(watchAssetId || null),
+      toAssetId: transactionType === "TRANSFER" ? watchToAssetId || null : null,
+      toAssetName:
+        transactionType === "TRANSFER"
+          ? resolveAssetName(watchToAssetId || null)
+          : null,
+      categoryId: watchCategoryId || null,
+      categoryName: resolveCategoryName(watchCategoryId || null),
+      note: watchNote || "",
+      defaultTime: `${hours}:${minutes}`,
+    };
+  }, [
+    date,
+    transactionType,
+    currentAmountValue,
+    watchAssetId,
+    watchToAssetId,
+    watchCategoryId,
+    watchNote,
+    resolveAssetName,
+    resolveCategoryName,
+  ]);
+
+  const handleApplyPreset = (preset: TransactionPreset) => {
+    if (isSplitMode) {
+      exitSplitMode();
+    }
+
+    const amountAction = resolvePresetAmountAction(
+      preset.amount,
+      currentAmountValue,
+      amountOrigin,
+    );
+    if (amountAction.kind === "set") {
+      setAmountDigits(convertAmountToDigits(amountAction.amount));
+      setValue("amount", amountAction.amount, {
+        shouldValidate: true,
+        shouldTouch: true,
+      });
+    } else if (amountAction.kind === "clear") {
+      setAmountDigits("");
+      setValue("amount", 0, {
+        shouldValidate: false,
+        shouldTouch: false,
+      });
+    }
+    setAmountOrigin(amountAction.nextOrigin);
+
+    const patch = resolvePresetFormPatch(preset, {
+      activeAssets: safeAssets,
+      categories: filteredCategories,
+    });
+
+    if (patch.assetId !== null) {
+      setValue("assetId", patch.assetId, { shouldValidate: true });
+    }
+    if (transactionType === "TRANSFER" && patch.toAssetId !== null) {
+      setValue("toAssetId", patch.toAssetId, { shouldValidate: true });
+    }
+    if (patch.categoryId !== null) {
+      setValue("categoryId", patch.categoryId, { shouldValidate: false });
+    }
+    setValue("note", patch.note, { shouldValidate: false });
+    applyDate(patch.transactionDate);
+    setActivePresetId(preset.id);
+
+    if (patch.missingRefs.length > 0) {
+      toast.warning(t("presetMissingRefWarning"));
+    }
+
+    if (amountAction.shouldFocusAmount) {
+      requestAnimationFrame(() => amountInputRef.current?.focus());
     }
   };
 
@@ -460,6 +595,25 @@ export default function TransactionsContainer({
         >
           <TransactionTypeContent
             options={tabsContentOptions}
+            presetBar={
+              !editId && !isTxLoading ? (
+                <TransactionPresetBar
+                  key={transactionType}
+                  presets={typePresets}
+                  activePresetId={activePresetId}
+                  draft={presetDraft}
+                  displayDate={displayDate}
+                  currentNote={watchNote || ""}
+                  isGuest={isGuest}
+                  isLoading={showAssetSkeleton || showCategorySkeleton}
+                  resolveAssetName={resolveAssetName}
+                  resolveCategoryName={resolveCategoryName}
+                  onApplyPreset={handleApplyPreset}
+                  onDeleteActivePreset={() => setActivePresetId(null)}
+                  onOpenMoreDetails={() => setIsMoreDetailsOpen(true)}
+                />
+              ) : undefined
+            }
             amount={{
               isLoading: isTxLoading,
               inputRef: amountInputRef,

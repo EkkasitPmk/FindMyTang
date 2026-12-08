@@ -118,4 +118,34 @@ describe("useTransactionDate", () => {
 
     expect(result.current.displayMonth).toEqual(nextMonth);
   });
+
+  it("applies a date directly, syncs calendar state, and clears unconfirmed selection", () => {
+    const confirmedDate = new Date("2026-08-12T10:00:00.000Z");
+    const appliedDate = new Date("2026-12-13T00:00:00.000Z");
+    const setValue = vi.fn();
+    const { result } = renderHook(() =>
+      useTransactionDate(confirmedDate, setValue),
+    );
+
+    act(() => {
+      result.current.setIsCalendarOpen(true);
+      result.current.handleSelectDate(new Date("2026-08-15T10:00:00.000Z"));
+    });
+    expect(result.current.hasUnconfirmedDateSelection).toBe(true);
+    expect(result.current.isCalendarOpen).toBe(true);
+
+    act(() => {
+      result.current.applyDate(appliedDate);
+    });
+
+    expect(setValue).toHaveBeenCalledWith(
+      "transactionDate",
+      appliedDate.toISOString(),
+      { shouldValidate: true },
+    );
+    expect(result.current.tempDate).toEqual(appliedDate);
+    expect(result.current.displayMonth).toEqual(appliedDate);
+    expect(result.current.isCalendarOpen).toBe(false);
+    expect(result.current.hasUnconfirmedDateSelection).toBe(false);
+  });
 });
