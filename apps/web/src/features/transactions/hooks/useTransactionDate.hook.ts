@@ -52,6 +52,16 @@ export function useTransactionDate(
     setHasPendingDateSelection(newDate.getTime() !== date.getTime());
   };
 
+  const applyDate = (nextDate: Date) => {
+    setValue("transactionDate", nextDate.toISOString(), {
+      shouldValidate: true,
+    });
+    setTempDate(nextDate);
+    setDisplayMonth(nextDate);
+    setIsCalendarOpen(false);
+    setHasPendingDateSelection(false);
+  };
+
   return {
     displayMonth,
     setDisplayMonth,
@@ -63,5 +73,6 @@ export function useTransactionDate(
     handleOpenCalendar,
     handleConfirmDate,
     handlePresetClick,
+    applyDate,
   };
 }
