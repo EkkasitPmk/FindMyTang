@@ -19,8 +19,11 @@ export default function TransactionPageSkeleton() {
               <Skeleton className="h-10 w-60 rounded-lg" />
             </div>
 
-            <section className="space-y-2 px-4 lg:px-0">
-              <Skeleton className="h-4 w-20" />
+            <section className="space-y-1 px-4 lg:px-0">
+              <div className="flex items-center justify-between gap-2">
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-6 w-30 rounded-lg" />
+              </div>
               <div className="grid max-h-[24dvh] grid-cols-4 gap-y-2 overflow-auto">
                 {Array.from({ length: 12 }, (_, index) => (
                   <div key={index} className="flex flex-col items-center gap-1">

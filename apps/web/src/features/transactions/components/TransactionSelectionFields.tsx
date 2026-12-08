@@ -1,8 +1,9 @@
 "use client";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Split } from "lucide-react";
 import { Button } from "@/shared/components/animate-ui/components/buttons/button";
+import { Skeleton } from "@/shared/components/ui/skeleton";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
 import type { Asset } from "@/shared/lib/types/asset.type";
 import type { Category } from "@/shared/lib/types/category.type";
@@ -59,8 +60,11 @@ export default function TransactionSelectionFields({
   const showSplitEditor =
     transactionType === "EXPENSE" && isSplitMode && Boolean(splitEditor);
 
-  const splitToggleButton =
-    canEnterSplitMode && onEnterSplitMode ? (
+  let splitToggleAction: ReactNode;
+  if (isLoadingCategoryList && transactionType === "EXPENSE") {
+    splitToggleAction = <Skeleton className="h-6 w-30 rounded-lg" />;
+  } else if (canEnterSplitMode && onEnterSplitMode) {
+    splitToggleAction = (
       <Button
         type="button"
         variant="ghost"
@@ -71,7 +75,8 @@ export default function TransactionSelectionFields({
         <Split className="size-3.5" />
         {t("splitByCategory")}
       </Button>
-    ) : undefined;
+    );
+  }
 
   return (
     <>
@@ -116,7 +121,7 @@ export default function TransactionSelectionFields({
             >
               <TransactionCategoryList
                 label={categoryLabel}
-                headerAction={splitToggleButton}
+                headerAction={splitToggleAction}
                 categories={categories}
                 activeCategoryId={activeCategoryId}
                 onSelectCategory={onSelectCategory}
