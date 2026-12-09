@@ -17,6 +17,7 @@ import {
   buildPresetDialogInitialState,
   buildPresetPreviewSummary,
   deleteTransactionPreset,
+  formatPresetAmountOnBlur,
   getPresetStorageKey,
   isPresetAmountInputInvalid,
   isValidFixedTime,
@@ -788,12 +789,22 @@ describe("transaction-preset.helper", () => {
       defaultTime: "07:00",
     };
 
-    it("validates locked vs unlocked amount inputs", () => {
+    it("validates locked vs unlocked amount inputs and formats to 2 decimals on blur", () => {
       expect(isPresetAmountInputInvalid(false, "")).toBe(false);
       expect(isPresetAmountInputInvalid(true, "")).toBe(true);
       expect(isPresetAmountInputInvalid(true, "0")).toBe(true);
       expect(isPresetAmountInputInvalid(true, "abc")).toBe(true);
       expect(isPresetAmountInputInvalid(true, "210")).toBe(false);
+
+      expect(formatPresetAmountOnBlur("210")).toBe("210.00");
+      expect(formatPresetAmountOnBlur("50.5")).toBe("50.50");
+      expect(formatPresetAmountOnBlur("50.556")).toBe("50.56");
+      expect(formatPresetAmountOnBlur(" 100 ")).toBe("100.00");
+      expect(formatPresetAmountOnBlur("")).toBe("");
+      expect(formatPresetAmountOnBlur("   ")).toBe("");
+      expect(formatPresetAmountOnBlur("0")).toBe("0");
+      expect(formatPresetAmountOnBlur("-5")).toBe("-5");
+      expect(formatPresetAmountOnBlur("abc")).toBe("abc");
     });
 
     it("builds initial dialog state for create and edit modes", () => {
@@ -808,7 +819,7 @@ describe("transaction-preset.helper", () => {
       expect(createFixed).toEqual({
         label: "ออมรายสัปดาห์ 1 ปี",
         lockAmount: true,
-        amountInput: "210",
+        amountInput: "210.00",
         timeMode: "now",
         fixedTime: "07:00",
         note: "ออมรายสัปดาห์ 1 ปี",

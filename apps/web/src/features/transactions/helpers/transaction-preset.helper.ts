@@ -553,6 +553,14 @@ export const isPresetAmountInputInvalid = (
   return !amountInput.trim() || !Number.isFinite(parsed) || parsed <= 0;
 };
 
+export const formatPresetAmountOnBlur = (value: string): string => {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed <= 0) return value;
+  return parsed.toFixed(2);
+};
+
 export const buildPresetDialogInitialState = (params: {
   draft: PresetFormDraft;
   presetToEdit: TransactionPreset | null;
@@ -614,7 +622,7 @@ export const buildPresetDialogInitialState = (params: {
   return {
     label,
     lockAmount: initialAmount !== null,
-    amountInput: initialAmount !== null ? String(initialAmount) : "",
+    amountInput: initialAmount !== null ? initialAmount.toFixed(2) : "",
     timeMode: presetToEdit?.fixedTime ? "fixed" : "now",
     fixedTime: presetToEdit?.fixedTime ?? defaultFixedTime,
     note: presetToEdit ? (presetToEdit.note ?? "") : draft.note,

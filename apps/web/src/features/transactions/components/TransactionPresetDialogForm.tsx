@@ -22,6 +22,7 @@ import {
 } from "../configs/transactions.config";
 import {
   buildPresetDialogInitialState,
+  formatPresetAmountOnBlur,
   isPresetAmountInputInvalid,
   persistPresetDialogForm,
 } from "../helpers/transaction-preset.helper";
@@ -177,6 +178,9 @@ export default function TransactionPresetDialogForm({
                   placeholder={t("presetAmountPlaceholder")}
                   value={amountInput}
                   onChange={(event) => setAmountInput(event.target.value)}
+                  onBlur={() =>
+                    setAmountInput((prev) => formatPresetAmountOnBlur(prev))
+                  }
                   error={isAmountInvalid}
                   className="h-10 text-sm tabular-nums"
                 />

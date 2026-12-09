@@ -217,25 +217,27 @@ export default function TransactionPresetBar({
       </div>
 
       {showSummaryPill && (
-        <Button
-          type="button"
-          variant="unstyled"
-          tapScale={1}
-          hoverScale={1}
-          onClick={onOpenMoreDetails}
-          className="w-full flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary-light/50 px-3 py-1.5 text-xs text-primary-text hover:bg-primary-light transition-colors cursor-pointer text-left"
-        >
-          <span className="flex items-center gap-1.5 min-w-0">
-            <Clock className="size-3.5 text-primary shrink-0" />
-            <span className="truncate">
-              {displayDate}
-              {trimmedNote ? ` · ${trimmedNote}` : ""}
+        <div className="px-4">
+          <Button
+            type="button"
+            variant="unstyled"
+            tapScale={1}
+            hoverScale={1}
+            onClick={onOpenMoreDetails}
+            className="w-full flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary-light/50 px-3 py-1.5 text-xs text-primary-text hover:bg-primary-light transition-colors cursor-pointer text-left"
+          >
+            <span className="flex items-center gap-1.5 min-w-0">
+              <Clock className="size-3.5 text-primary shrink-0" />
+              <span className="truncate">
+                {displayDate}
+                {trimmedNote ? ` · ${trimmedNote}` : ""}
+              </span>
             </span>
-          </span>
-          <span className="text-primary font-medium shrink-0">
-            {t("presetSummaryEditHint")}
-          </span>
-        </Button>
+            <span className="text-primary font-medium shrink-0">
+              {t("presetSummaryEditHint")}
+            </span>
+          </Button>
+        </div>
       )}
 
       <TransactionPresetDialog
