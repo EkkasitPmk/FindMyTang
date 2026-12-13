@@ -68,26 +68,21 @@ export default function RecentJournalContainer({
         ) : (
           <>
             <span className="text-lg font-medium">{t("recentJournal")}</span>
-            {!isEmpty && (
-              <motion.div
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
+            <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+              <Link
+                href="/journal"
+                className="flex items-center text-sm text-primary"
               >
-                <Link
-                  href="/journal"
-                  className="flex items-center text-sm text-primary"
-                >
-                  {t("seeAll")}
-                  <ChevronRight size={16} />
-                </Link>
-              </motion.div>
-            )}
+                {t("seeAll")}
+                <ChevronRight size={16} />
+              </Link>
+            </motion.div>
           </>
         )}
       </div>
 
       {isEmpty ? (
-        <div className="bg-surface mx-4 flex flex-col items-center gap-3 py-8 rounded-md border-2 border-border border-dashed">
+        <div className="bg-surface mb-4 mx-4 flex flex-col items-center gap-3 py-8 rounded-md border-2 border-border border-dashed">
           <div className="flex items-center">
             <span className="bg-surface-secondary p-4 rounded-full">
               <ClipboardPenLine className="text-secondary-text" size={24} />

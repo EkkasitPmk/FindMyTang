@@ -3,7 +3,6 @@ import ShowProfileContainer from "@/features/account/containers/ShowProfileConta
 import { getCurrentUserServer } from "@/features/account/services/account.server";
 import DashboardAssetList from "@/features/assets/components/DashboardAssetList";
 import DashboardAssetHeader from "@/features/dashboard/components/DashboardAssetHeader";
-import DashboardGuestAssets from "@/features/dashboard/components/DashboardGuestAssets";
 import FinancialSnapshotClient from "@/features/dashboard/components/FinancialSnapshotClient";
 import DashboardRecurringAlert from "@/features/dashboard/components/DashboardRecurringAlert";
 import RecentJournalContainer from "@/features/journal/containers/RecentJournalContainer";
@@ -40,7 +39,6 @@ export default async function DashboardContainer() {
 
   const languageCookie = cookieStore.get?.("findmytang-language")?.value;
   const language = languageCookie === "th" ? "th" : "en";
-  const hasAssets = assets ? assets.some((asset) => !asset.isArchived) : true;
 
   return (
     <>
@@ -58,20 +56,16 @@ export default async function DashboardContainer() {
         />
 
         <div className="px-4">
-          {hasAssets ? (
-            <section className="space-y-4">
-              <DashboardAssetHeader
-                language={language}
-                initialAssets={assets ?? undefined}
-              />
-              <DashboardAssetList
-                assets={assets ?? undefined}
-                language={language}
-              />
-            </section>
-          ) : (
-            <DashboardGuestAssets initialAssets={assets ?? undefined} />
-          )}
+          <section className="space-y-4">
+            <DashboardAssetHeader
+              language={language}
+              initialAssets={assets ?? undefined}
+            />
+            <DashboardAssetList
+              assets={assets ?? undefined}
+              language={language}
+            />
+          </section>
         </div>
 
         <RecentJournalContainer

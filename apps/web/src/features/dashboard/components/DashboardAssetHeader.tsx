@@ -59,63 +59,68 @@ export default function DashboardAssetHeader({
 
   const title =
     translations[language]?.assetsTitle ?? translations.en.assetsTitle;
+  const hasActiveAssets = (currentAssets ?? []).some(
+    (asset) => !asset.isArchived,
+  );
 
   return (
     <div className="flex items-center justify-between mb-2">
       <span className="text-lg font-medium">{title}</span>
       <div className="flex items-center gap-3">
-        <div className="relative flex items-center p-0.5 bg-surface-secondary/80 rounded-lg border border-border/50">
-          <Button
-            variant="unstyled"
-            hoverScale={1}
-            tapScale={0.95}
-            type="button"
-            onClick={() => setDashboardAssetView("list")}
-            className="relative p-1 rounded-md transition-colors cursor-pointer text-secondary-text hover:text-primary-text"
-            aria-label="List view"
-            aria-pressed={viewMode === "list"}
-          >
-            {viewMode === "list" && (
-              <motion.div
-                layoutId="dashboardAssetViewIndicator"
-                className="absolute inset-0 bg-surface rounded-md shadow-xs border border-border/40"
-                transition={{ type: "spring", stiffness: 450, damping: 32 }}
-              />
-            )}
-            <span
-              className={`relative z-10 flex items-center justify-center transition-colors ${
-                viewMode === "list" ? "text-primary" : ""
-              }`}
+        {hasActiveAssets && (
+          <div className="relative flex items-center p-0.5 bg-surface-secondary/80 rounded-lg border border-border/50">
+            <Button
+              variant="unstyled"
+              hoverScale={1}
+              tapScale={0.95}
+              type="button"
+              onClick={() => setDashboardAssetView("list")}
+              className="relative p-1 rounded-md transition-colors cursor-pointer text-secondary-text hover:text-primary-text"
+              aria-label="List view"
+              aria-pressed={viewMode === "list"}
             >
-              <LayoutList size={15} />
-            </span>
-          </Button>
-          <Button
-            variant="unstyled"
-            hoverScale={1}
-            tapScale={0.95}
-            type="button"
-            onClick={() => setDashboardAssetView("grid")}
-            className="relative p-1 rounded-md transition-colors cursor-pointer text-secondary-text hover:text-primary-text"
-            aria-label="Grid view"
-            aria-pressed={viewMode === "grid"}
-          >
-            {viewMode === "grid" && (
-              <motion.div
-                layoutId="dashboardAssetViewIndicator"
-                className="absolute inset-0 bg-surface rounded-md shadow-xs border border-border/40"
-                transition={{ type: "spring", stiffness: 450, damping: 32 }}
-              />
-            )}
-            <span
-              className={`relative z-10 flex items-center justify-center transition-colors ${
-                viewMode === "grid" ? "text-primary" : ""
-              }`}
+              {viewMode === "list" && (
+                <motion.div
+                  layoutId="dashboardAssetViewIndicator"
+                  className="absolute inset-0 bg-surface rounded-md shadow-xs border border-border/40"
+                  transition={{ type: "spring", stiffness: 450, damping: 32 }}
+                />
+              )}
+              <span
+                className={`relative z-10 flex items-center justify-center transition-colors ${
+                  viewMode === "list" ? "text-primary" : ""
+                }`}
+              >
+                <LayoutList size={15} />
+              </span>
+            </Button>
+            <Button
+              variant="unstyled"
+              hoverScale={1}
+              tapScale={0.95}
+              type="button"
+              onClick={() => setDashboardAssetView("grid")}
+              className="relative p-1 rounded-md transition-colors cursor-pointer text-secondary-text hover:text-primary-text"
+              aria-label="Grid view"
+              aria-pressed={viewMode === "grid"}
             >
-              <LayoutGrid size={15} />
-            </span>
-          </Button>
-        </div>
+              {viewMode === "grid" && (
+                <motion.div
+                  layoutId="dashboardAssetViewIndicator"
+                  className="absolute inset-0 bg-surface rounded-md shadow-xs border border-border/40"
+                  transition={{ type: "spring", stiffness: 450, damping: 32 }}
+                />
+              )}
+              <span
+                className={`relative z-10 flex items-center justify-center transition-colors ${
+                  viewMode === "grid" ? "text-primary" : ""
+                }`}
+              >
+                <LayoutGrid size={15} />
+              </span>
+            </Button>
+          </div>
+        )}
         <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
           <Link
             href="/assets"

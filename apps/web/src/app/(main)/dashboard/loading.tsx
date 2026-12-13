@@ -45,7 +45,7 @@ export default function DashboardLoading() {
           </div>
         </div>
 
-        {/* Asset Section Skeleton - matches DashboardAssetHeader & ListAssetsContainer */}
+        {/* Asset Section Skeleton - matches DashboardAssetHeader & DashboardAssetList */}
         <div className="px-4 space-y-4">
           <div className="flex items-center justify-between mb-3">
             <Skeleton className="h-6 w-28" />
