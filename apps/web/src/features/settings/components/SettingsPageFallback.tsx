@@ -54,7 +54,7 @@ export default function SettingsPageFallback() {
                 </div>
               </div>
 
-              <div className="space-y-2">
+              {/* <div className="space-y-2">
                 <Skeleton className="h-4 w-24" />
                 <div className="space-y-3 rounded-xl border border-expense/20 bg-expense-light/10 p-4">
                   <div className="flex items-start gap-3">
@@ -66,7 +66,7 @@ export default function SettingsPageFallback() {
                   </div>
                   <Skeleton className="h-10 w-full rounded-lg" />
                 </div>
-              </div>
+              </div> */}
             </section>
           </div>
         </div>

@@ -40,7 +40,7 @@ export default function AccountLoading() {
           </div>
         </div>
 
-        <div className="space-y-3">
+        {/* <div className="space-y-3">
           <Skeleton className="h-4 w-24" />
           <div className="space-y-3 rounded-xl border border-expense/20 bg-expense-light/10 p-4">
             <div className="flex items-start gap-3 mb-4">
@@ -52,7 +52,7 @@ export default function AccountLoading() {
             </div>
             <Skeleton className="h-10 w-full rounded-lg" />
           </div>
-        </div>
+        </div> */}
       </section>
     </div>
   );

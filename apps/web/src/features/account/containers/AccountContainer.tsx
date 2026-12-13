@@ -2,7 +2,6 @@ import { getCurrentUserServer } from "../services/account.server";
 import AvatarClientIsland from "../components/AvatarClientIsland";
 import ProfileFormClientIsland from "../components/ProfileFormClientIsland";
 import SecurityClientIsland from "../components/SecurityClientIsland";
-import DangerZoneClientIsland from "../components/DangerZoneClientIsland";
 import type { UserProfile } from "@/shared/lib/types/user.type";
 
 export default async function AccountContainer({
@@ -17,7 +16,6 @@ export default async function AccountContainer({
       <section className="space-y-8 md:space-y-4 px-4 sm:py-0 pb-18">
         <ProfileFormClientIsland user={initialUser} />
         <SecurityClientIsland />
-        <DangerZoneClientIsland />
       </section>
     </>
   );
