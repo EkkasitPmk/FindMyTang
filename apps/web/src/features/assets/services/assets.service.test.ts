@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import http from "@/shared/lib/api/http";
 import { AssetType } from "@/shared/lib/types/asset.type";
-import type { LocalAsset } from "@/shared/lib/storages/dexie.storage";
+import type {
+  LocalAsset,
+  LocalRecurringExpense,
+  LocalTransaction,
+} from "@/shared/lib/storages/dexie.storage";
 import { db } from "@/shared/lib/storages/dexie.storage";
 import {
   createAssetApi,
@@ -17,6 +21,8 @@ import {
 
 let isGuestMode = false;
 let mockLocalAssets: LocalAsset[] = [];
+let mockLocalTransactions: LocalTransaction[] = [];
+let mockLocalRecurring: LocalRecurringExpense[] = [];
 
 vi.mock("@/shared/lib/api/http", () => ({
   default: {
@@ -73,6 +79,41 @@ vi.mock("@/shared/lib/storages/dexie.storage", () => {
           })),
         })),
       },
+      transactions: {
+        where: vi.fn((field: "assetId" | "toAssetId") => ({
+          anyOf: vi.fn((ids: string[]) => ({
+            delete: vi.fn(async () => {
+              const before = mockLocalTransactions.length;
+              mockLocalTransactions = mockLocalTransactions.filter((tx) => {
+                const val = field === "assetId" ? tx.assetId : tx.toAssetId;
+                return !val || !ids.includes(val);
+              });
+              return before - mockLocalTransactions.length;
+            }),
+          })),
+        })),
+      },
+      recurringExpenses: {
+        where: vi.fn((field: "assetId") => ({
+          anyOf: vi.fn((ids: string[]) => ({
+            modify: vi.fn(async (patch: Partial<LocalRecurringExpense>) => {
+              let modified = 0;
+              mockLocalRecurring = mockLocalRecurring.map((item) => {
+                if (
+                  field === "assetId" &&
+                  item.assetId &&
+                  ids.includes(item.assetId)
+                ) {
+                  modified += 1;
+                  return { ...item, ...patch };
+                }
+                return item;
+              });
+              return modified;
+            }),
+          })),
+        })),
+      },
       transaction: vi.fn(
         async (
           _mode: string,
@@ -120,6 +161,68 @@ describe("assets.service", () => {
         createdAt: "2026-01-02T00:00:00.000Z",
         updatedAt: "2026-01-02T00:00:00.000Z",
         deletedAt: "2026-01-03T00:00:00.000Z",
+        syncStatus: "synced",
+      },
+    ];
+    mockLocalTransactions = [
+      {
+        id: "tx-asset-2-main",
+        amount: 50,
+        date: "2026-01-02T00:00:00.000Z",
+        type: "EXPENSE" as LocalTransaction["type"],
+        assetId: "asset-2",
+        categoryId: "cat-1",
+        toAssetId: null,
+        note: null,
+        attachmentUrl: null,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        deletedAt: null,
+        syncStatus: "synced",
+      },
+      {
+        id: "tx-transfer-to-asset-2",
+        amount: 100,
+        date: "2026-01-02T00:00:00.000Z",
+        type: "TRANSFER" as LocalTransaction["type"],
+        assetId: "asset-1",
+        categoryId: null,
+        toAssetId: "asset-2",
+        note: null,
+        attachmentUrl: null,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        deletedAt: null,
+        syncStatus: "synced",
+      },
+      {
+        id: "tx-asset-1-keep",
+        amount: 75,
+        date: "2026-01-02T00:00:00.000Z",
+        type: "EXPENSE" as LocalTransaction["type"],
+        assetId: "asset-1",
+        categoryId: "cat-1",
+        toAssetId: null,
+        note: null,
+        attachmentUrl: null,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        deletedAt: null,
+        syncStatus: "synced",
+      },
+    ];
+    mockLocalRecurring = [
+      {
+        id: "rec-asset-2",
+        name: "Rent",
+        amount: 3000,
+        billingCycle: "MONTHLY" as LocalRecurringExpense["billingCycle"],
+        nextBillingDate: "2026-02-01T00:00:00.000Z",
+        assetId: "asset-2",
+        categoryId: "cat-1",
+        status: "ACTIVE" as LocalRecurringExpense["status"],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
         syncStatus: "synced",
       },
     ];
@@ -292,29 +395,40 @@ describe("assets.service", () => {
       );
     });
 
-    it("soft deletes and hard deletes asset or throws error when not found", async () => {
+    it("soft deletes and hard deletes asset (cascading transactions and unlinking recurring) or throws error when not found", async () => {
       const softDeleted = await deleteAssetApi("asset-1", false);
       expect(softDeleted.deletedAt).toBeTruthy();
+      expect(mockLocalTransactions).toHaveLength(3);
 
       const hardDeleted = await deleteAssetApi("asset-2", true);
       expect(hardDeleted.id).toBe("asset-2");
       expect(mockLocalAssets.find((a) => a.id === "asset-2")).toBeUndefined();
+      expect(mockLocalTransactions.map((tx) => tx.id)).toEqual([
+        "tx-asset-1-keep",
+      ]);
+      expect(mockLocalRecurring[0].assetId).toBeNull();
 
       await expect(deleteAssetApi("non-existent-id")).rejects.toThrow(
         "Asset not found",
       );
     });
 
-    it("bulk deletes assets in guest mode (soft and hard)", async () => {
+    it("bulk deletes assets in guest mode (soft and hard with cascade)", async () => {
       const softRes = await bulkDeleteAssetsApi(["asset-1"], false);
       expect(softRes.success).toBe(true);
       expect(
         mockLocalAssets.find((a) => a.id === "asset-1")?.deletedAt,
       ).toBeTruthy();
 
+      const emptyHardRes = await bulkDeleteAssetsApi([], true);
+      expect(emptyHardRes.success).toBe(true);
+
       const hardRes = await bulkDeleteAssetsApi(["asset-1"], true);
       expect(hardRes.success).toBe(true);
       expect(mockLocalAssets.find((a) => a.id === "asset-1")).toBeUndefined();
+      expect(mockLocalTransactions.map((tx) => tx.id)).toEqual([
+        "tx-asset-2-main",
+      ]);
     });
 
     it("bulk archives assets in guest mode", async () => {

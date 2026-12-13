@@ -15,6 +15,26 @@ import {
   AssetListResponse,
 } from "../schemas/assets.response.schema";
 
+const hardDeleteGuestAssets = async (ids: string[]): Promise<void> => {
+  if (ids.length === 0) return;
+  const now = new Date().toISOString();
+  await db.transaction(
+    "rw",
+    [db.assets, db.transactions, db.recurringExpenses],
+    async () => {
+      await Promise.all([
+        db.transactions.where("assetId").anyOf(ids).delete(),
+        db.transactions.where("toAssetId").anyOf(ids).delete(),
+        db.recurringExpenses
+          .where("assetId")
+          .anyOf(ids)
+          .modify({ assetId: null, updatedAt: now, syncStatus: "pending" }),
+        db.assets.bulkDelete(ids),
+      ]);
+    },
+  );
+};
+
 export const createAssetApi = async (
   data: CreateAssetRequest,
 ): Promise<AssetResponse> => {
@@ -98,7 +118,7 @@ export const deleteAssetApi = async (
     const existing = await db.assets.get(id);
     if (!existing) throw new Error("Asset not found");
     if (hardDelete) {
-      await db.assets.delete(id);
+      await hardDeleteGuestAssets([id]);
       return assetResponseSchema.parse(existing);
     } else {
       existing.deletedAt = new Date().toISOString();
@@ -119,7 +139,7 @@ export const bulkDeleteAssetsApi = async (
 ): Promise<{ success: boolean }> => {
   if (useGuestStore.getState().isGuest) {
     if (hardDelete) {
-      await db.assets.bulkDelete(ids);
+      await hardDeleteGuestAssets(ids);
     } else {
       const now = new Date().toISOString();
       await db.transaction("rw", db.assets, async () => {

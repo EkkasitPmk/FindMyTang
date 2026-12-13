@@ -28,8 +28,10 @@ import { ApiErrorResponse } from "@/shared/lib/types/api.type";
 const invalidateQueries = (queryClient: QueryClient) => {
   queryClient.invalidateQueries({ queryKey: ["assets"] }).catch(() => {});
   queryClient.invalidateQueries({ queryKey: ["transactions"] }).catch(() => {});
+  queryClient.invalidateQueries({ queryKey: ["transaction"] }).catch(() => {});
   queryClient.invalidateQueries({ queryKey: ["summary"] }).catch(() => {});
   queryClient.invalidateQueries({ queryKey: ["analytics"] }).catch(() => {});
+  queryClient.invalidateQueries({ queryKey: ["recurring"] }).catch(() => {});
 };
 
 export const useCreateAssetMutation = (options?: {
