@@ -8,14 +8,14 @@ export const transactionSplitFormItemSchema = z.object({
 });
 
 export const createTransactionSchema = z.object({
-  assetId: z.string().min(1, { message: "Please select an asset" }),
+  assetId: z.string().min(1, { message: "errSelectAsset" }),
   categoryId: z.string().optional(),
   toAssetId: z.string().optional(),
   amount: z
-    .number({ message: "Amount must be a number" })
-    .positive({ message: "Amount must be greater than 0" }),
+    .number({ message: "errAmountNumber" })
+    .positive({ message: "errAmountPositive" }),
   note: z.string().max(255).optional(),
-  transactionDate: z.string().min(1, { message: "Date is required" }),
+  transactionDate: z.string().min(1, { message: "errDateRequired" }),
   file: z.any().optional(),
   splits: z.array(transactionSplitFormItemSchema).optional(),
 });

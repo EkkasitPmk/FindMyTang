@@ -183,9 +183,9 @@ export default function AssetForm({
                 </ul>
               )}
 
-              {errors.type && (
+              {errors.type?.message && (
                 <p className="text-xs text-destructive font-medium">
-                  {errors.type.message}
+                  {t(errors.type.message as TranslationKey)}
                 </p>
               )}
             </div>
@@ -216,9 +216,9 @@ export default function AssetForm({
                   }}
                 />
               </div>
-              {errors.name && (
+              {errors.name?.message && (
                 <p className="text-xs text-destructive font-medium">
-                  {errors.name.message}
+                  {t(errors.name.message as TranslationKey)}
                 </p>
               )}
             </div>
@@ -284,9 +284,9 @@ export default function AssetForm({
                     }}
                   />
                 </div>
-                {errors.balance && (
+                {errors.balance?.message && (
                   <p className="text-xs text-destructive font-medium">
-                    {errors.balance.message}
+                    {t(errors.balance.message as TranslationKey)}
                   </p>
                 )}
               </div>
@@ -411,9 +411,9 @@ export default function AssetForm({
                     }}
                   />
                 </div>
-                {errors.savingsAmount && (
+                {errors.savingsAmount?.message && (
                   <p className="text-xs text-destructive font-medium">
-                    {errors.savingsAmount.message}
+                    {t(errors.savingsAmount.message as TranslationKey)}
                   </p>
                 )}
 

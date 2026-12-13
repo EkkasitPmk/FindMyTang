@@ -37,8 +37,9 @@ import {
   getTransactionTypeOptions,
   getTypeLabel,
   checkIsTxLoading,
-  isCategoryType,
   getLoadingModalProps,
+  translateFormError,
+  getTransactionFormViewState,
 } from "../helpers/transaction.helper";
 import {
   resolvePresetAmountAction,
@@ -553,19 +554,30 @@ export default function TransactionsContainer({
   };
 
   const transactionTypeStr = getTypeLabel(transactionType, t);
-  const isExternalTransfer =
-    transactionType === "TRANSFER" &&
-    (watchToAssetId === "EXTERNAL" || !watchToAssetId);
-  const showCategoryList =
-    isTxLoading || isCategoryType(transactionType) || isExternalTransfer;
   const showCategorySkeleton = isLoadingCategoryList || isTxLoading;
   const showAssetSkeleton = isLoadingAssetList || isTxLoading;
-  const tabsValue = isTxLoading ? "LOADING" : transactionType;
-  const tabsContentOptions = isTxLoading
-    ? [{ label: "", value: "LOADING" }]
-    : transactionTypeOptions;
   const loadingModalProps = getLoadingModalProps(modalState, isSubmitting);
-  const attachmentUrl = removedAttachment ? null : existingTx?.attachmentUrl;
+  const {
+    showCategoryList,
+    showPresetBar,
+    canEnterSplitMode,
+    tabsValue,
+    tabsContentOptions,
+    attachmentUrl,
+    headerTitle,
+    categoryLabel,
+    notePlaceholder,
+  } = getTransactionFormViewState({
+    editId,
+    isTxLoading,
+    isSplitMode,
+    transactionType,
+    watchToAssetId,
+    transactionTypeOptions,
+    removedAttachment,
+    existingAttachmentUrl: existingTx?.attachmentUrl,
+    t,
+  });
 
   return (
     <form
@@ -581,7 +593,7 @@ export default function TransactionsContainer({
           hasAssetId={hasAssetId}
           isEditing={Boolean(editId)}
           hideActions={isDesktopSheet && Boolean(editId)}
-          title={editId ? t("editTransaction") : t("addTransaction")}
+          title={headerTitle}
           deleteLabel={t("delete")}
           onBack={() => router.back()}
           onDelete={openDeleteModal}
@@ -596,7 +608,7 @@ export default function TransactionsContainer({
           <TransactionTypeContent
             options={tabsContentOptions}
             presetBar={
-              !editId && !isTxLoading ? (
+              showPresetBar ? (
                 <TransactionPresetBar
                   key={transactionType}
                   presets={typePresets}
@@ -621,13 +633,11 @@ export default function TransactionsContainer({
               numericAmount,
               onChange: handleAmountInputChange,
               showError: isSubmitted || Boolean(touchedFields.amount),
-              errorMessage: errors.amount?.message,
+              errorMessage: translateFormError(errors.amount?.message, t),
             }}
             selection={{
               showCategoryList,
-              categoryLabel: isExternalTransfer
-                ? t("optionalCategory")
-                : undefined,
+              categoryLabel,
               categories: filteredCategories,
               activeCategoryId: watchCategoryId || null,
               onSelectCategory: (id) =>
@@ -652,8 +662,7 @@ export default function TransactionsContainer({
               transactionType,
               isLoadingAssetList: showAssetSkeleton,
               isSplitMode,
-              canEnterSplitMode:
-                !isTxLoading && transactionType === "EXPENSE" && !isSplitMode,
+              canEnterSplitMode,
               onEnterSplitMode: () =>
                 enterSplitMode(
                   currentAmountValue,
@@ -694,9 +703,7 @@ export default function TransactionsContainer({
               register,
               noteValue: watchNote || "",
               onNoteChange: (value) => setValue("note", value),
-              notePlaceholder: isExternalTransfer
-                ? t("recipientOrNotePlaceholder")
-                : undefined,
+              notePlaceholder,
               isLoadingTx: isTxLoading,
             }}
             datePicker={{

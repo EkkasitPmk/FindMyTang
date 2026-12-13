@@ -6,6 +6,7 @@ import {
 } from "react-hook-form";
 import { UpdateProfileFormValues } from "../schemas/account.form.schema";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
+import type { TranslationKey } from "@/shared/lib/configs/translations.config";
 import { Input } from "@/shared/components/customs/Input";
 import { Button } from "@/shared/components/animate-ui/components/buttons/button";
 
@@ -77,9 +78,9 @@ export default function PersonalInfoForm({
                   <Pencil className="absolute right-3 w-4 h-4 text-secondary-text/60 pointer-events-none" />
                 )}
               </div>
-              {errors.displayName && (
+              {errors.displayName?.message && (
                 <p className="text-xs text-expense mt-1">
-                  {errors.displayName.message}
+                  {t(errors.displayName.message as TranslationKey)}
                 </p>
               )}
             </div>

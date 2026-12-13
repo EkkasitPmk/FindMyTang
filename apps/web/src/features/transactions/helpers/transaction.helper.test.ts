@@ -12,6 +12,8 @@ import {
   checkIsSubmitting,
   isCategoryType,
   getLoadingModalProps,
+  translateFormError,
+  getTransactionFormViewState,
   getRecentAssetIds,
   saveRecentAssetId,
   sortAssetsByRecent,
@@ -1024,6 +1026,94 @@ describe("transaction.helper", () => {
         "bad-json{",
       );
       expect(getRecentCategoryIds("EXPENSE")).toEqual([]);
+    });
+  });
+
+  describe("translateFormError", () => {
+    it("translates non-empty messages and returns undefined when empty", () => {
+      const t = (key: TranslationKey) => `tr:${key}`;
+      expect(translateFormError("errAmountPositive", t)).toBe(
+        "tr:errAmountPositive",
+      );
+      expect(translateFormError(undefined, t)).toBeUndefined();
+    });
+  });
+
+  describe("getTransactionFormViewState", () => {
+    const t = (key: TranslationKey) => key;
+    const baseOptions = [
+      { label: "Expense", value: "EXPENSE" },
+      { label: "Transfer", value: "TRANSFER" },
+    ];
+
+    it("derives add-mode expense view state", () => {
+      expect(
+        getTransactionFormViewState({
+          editId: null,
+          isTxLoading: false,
+          isSplitMode: false,
+          transactionType: "EXPENSE",
+          watchToAssetId: "",
+          transactionTypeOptions: baseOptions,
+          removedAttachment: false,
+          existingAttachmentUrl: "https://example.com/a.jpg",
+          t,
+        }),
+      ).toEqual({
+        showCategoryList: true,
+        showPresetBar: true,
+        canEnterSplitMode: true,
+        tabsValue: "EXPENSE",
+        tabsContentOptions: baseOptions,
+        attachmentUrl: "https://example.com/a.jpg",
+        headerTitle: "addTransaction",
+        categoryLabel: undefined,
+        notePlaceholder: undefined,
+      });
+    });
+
+    it("derives external transfer and edit loading states", () => {
+      expect(
+        getTransactionFormViewState({
+          editId: "tx-1",
+          isTxLoading: false,
+          isSplitMode: false,
+          transactionType: "TRANSFER",
+          watchToAssetId: "EXTERNAL",
+          transactionTypeOptions: baseOptions,
+          removedAttachment: true,
+          existingAttachmentUrl: "https://example.com/a.jpg",
+          t,
+        }),
+      ).toMatchObject({
+        showCategoryList: true,
+        showPresetBar: false,
+        canEnterSplitMode: false,
+        attachmentUrl: null,
+        headerTitle: "editTransaction",
+        categoryLabel: "optionalCategory",
+        notePlaceholder: "recipientOrNotePlaceholder",
+      });
+
+      expect(
+        getTransactionFormViewState({
+          editId: "tx-1",
+          isTxLoading: true,
+          isSplitMode: false,
+          transactionType: "TRANSFER",
+          watchToAssetId: "asset-2",
+          transactionTypeOptions: baseOptions,
+          removedAttachment: false,
+          existingAttachmentUrl: undefined,
+          t,
+        }),
+      ).toMatchObject({
+        showCategoryList: true,
+        showPresetBar: false,
+        canEnterSplitMode: false,
+        tabsValue: "LOADING",
+        tabsContentOptions: [{ label: "", value: "LOADING" }],
+      });
     });
   });
 });

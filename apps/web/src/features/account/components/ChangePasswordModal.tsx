@@ -6,6 +6,7 @@ import {
 } from "react-hook-form";
 import { ChangePasswordFormValues } from "../schemas/account.form.schema";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
+import type { TranslationKey } from "@/shared/lib/configs/translations.config";
 import { useIsMobile } from "@/shared/lib/hooks/use-mobile";
 import { Input } from "@/shared/components/customs/Input";
 import { Button } from "@/shared/components/animate-ui/components/buttons/button";
@@ -102,9 +103,9 @@ export default function ChangePasswordModal({
                   {showCurrent ? <EyeOff size={16} /> : <Eye size={16} />}
                 </Button>
               </div>
-              {errors.currentPassword && (
+              {errors.currentPassword?.message && (
                 <p className="text-xs text-expense mt-0.5">
-                  {errors.currentPassword.message}
+                  {t(errors.currentPassword.message as TranslationKey)}
                 </p>
               )}
             </div>
@@ -139,9 +140,9 @@ export default function ChangePasswordModal({
                   {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
                 </Button>
               </div>
-              {errors.newPassword && (
+              {errors.newPassword?.message && (
                 <p className="text-xs text-expense mt-0.5">
-                  {errors.newPassword.message}
+                  {t(errors.newPassword.message as TranslationKey)}
                 </p>
               )}
             </div>
@@ -176,9 +177,9 @@ export default function ChangePasswordModal({
                   {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
                 </Button>
               </div>
-              {errors.confirmNewPassword && (
+              {errors.confirmNewPassword?.message && (
                 <p className="text-xs text-expense mt-0.5">
-                  {errors.confirmNewPassword.message}
+                  {t(errors.confirmNewPassword.message as TranslationKey)}
                 </p>
               )}
             </div>

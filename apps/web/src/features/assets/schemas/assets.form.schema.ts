@@ -11,10 +11,10 @@ function parseNumeric(val: unknown): number {
 export const createAssetSchema = z.object({
   name: z
     .string()
-    .min(1, { message: "Asset name is required" })
-    .max(30, { message: "Asset name must not exceed 30 characters" })
+    .min(1, { message: "errAssetNameRequired" })
+    .max(30, { message: "errAssetNameMaxLength" })
     .refine((val) => val.trim().length > 0, {
-      message: "Asset name must not be empty or whitespace only",
+      message: "errAssetNameWhitespace",
     }),
   type: z.enum(Object.values(AssetType) as [AssetType, ...AssetType[]]),
   balance: z
@@ -24,21 +24,21 @@ export const createAssetSchema = z.object({
         if (val === "" || val === null || val === undefined) return true;
         return !Number.isNaN(parseNumeric(val));
       },
-      { message: "Balance must be a number" },
+      { message: "errBalanceNumber" },
     )
     .refine(
       (val) => {
         if (val === "" || val === null || val === undefined) return true;
         return parseNumeric(val) >= 1;
       },
-      { message: "Balance must be greater than or equal to 1" },
+      { message: "errBalanceMin" },
     )
     .refine(
       (val) => {
         if (val === "" || val === null || val === undefined) return true;
         return parseNumeric(val) <= 99999999.99;
       },
-      { message: "Balance must not exceed 99,999,999.99" },
+      { message: "errBalanceMax" },
     )
     .optional(),
   color: z.string().optional(),
@@ -50,21 +50,21 @@ export const createAssetSchema = z.object({
         if (val === "" || val === null || val === undefined) return true;
         return !Number.isNaN(parseNumeric(val));
       },
-      { message: "Savings amount must be a number" },
+      { message: "errSavingsAmountNumber" },
     )
     .refine(
       (val) => {
         if (val === "" || val === null || val === undefined) return true;
         return parseNumeric(val) >= 0;
       },
-      { message: "Savings amount must be greater than or equal to 0" },
+      { message: "errSavingsAmountMin" },
     )
     .refine(
       (val) => {
         if (val === "" || val === null || val === undefined) return true;
         return parseNumeric(val) <= 99999999.99;
       },
-      { message: "Savings amount must not exceed 99,999,999.99" },
+      { message: "errSavingsAmountMax" },
     )
     .optional(),
 });

@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { AssetType } from "@/shared/lib/types/asset.type";
+import {
+  translations,
+  type TranslationKey,
+} from "@/shared/lib/configs/translations.config";
 import { createAssetSchema, editAssetSchema } from "./assets.form.schema";
+
+function expectLocalizedIssue(
+  result: ReturnType<typeof createAssetSchema.safeParse>,
+  expectedKey: TranslationKey,
+) {
+  expect(result.success).toBe(false);
+  if (!result.success) {
+    expect(result.error.issues[0]?.message).toBe(expectedKey);
+    expect(translations.th[expectedKey]).toBeTruthy();
+    expect(translations.en[expectedKey]).toBeTruthy();
+  }
+}
 
 describe("assets.form.schema", () => {
   describe("createAssetSchema", () => {
@@ -51,19 +67,19 @@ describe("assets.form.schema", () => {
         name: "",
         type: AssetType.CASH,
       });
-      expect(emptyRes.success).toBe(false);
+      expectLocalizedIssue(emptyRes, "errAssetNameRequired");
 
       const whitespaceRes = createAssetSchema.safeParse({
         name: "   ",
         type: AssetType.CASH,
       });
-      expect(whitespaceRes.success).toBe(false);
+      expectLocalizedIssue(whitespaceRes, "errAssetNameWhitespace");
 
       const tooLongRes = createAssetSchema.safeParse({
         name: "a".repeat(31),
         type: AssetType.CASH,
       });
-      expect(tooLongRes.success).toBe(false);
+      expectLocalizedIssue(tooLongRes, "errAssetNameMaxLength");
     });
 
     it("rejects invalid asset type", () => {
@@ -80,21 +96,21 @@ describe("assets.form.schema", () => {
         type: AssetType.BANK,
         balance: "not-a-number",
       });
-      expect(nanRes.success).toBe(false);
+      expectLocalizedIssue(nanRes, "errBalanceNumber");
 
       const belowMinRes = createAssetSchema.safeParse({
         name: "Bank",
         type: AssetType.BANK,
         balance: 0.5,
       });
-      expect(belowMinRes.success).toBe(false);
+      expectLocalizedIssue(belowMinRes, "errBalanceMin");
 
       const aboveMaxRes = createAssetSchema.safeParse({
         name: "Bank",
         type: AssetType.BANK,
         balance: 100_000_000,
       });
-      expect(aboveMaxRes.success).toBe(false);
+      expectLocalizedIssue(aboveMaxRes, "errBalanceMax");
     });
 
     it("validates savingsAmount constraints (number parsing, minimum, and maximum)", () => {
@@ -103,21 +119,21 @@ describe("assets.form.schema", () => {
         type: AssetType.BANK,
         savingsAmount: "invalid",
       });
-      expect(nanRes.success).toBe(false);
+      expectLocalizedIssue(nanRes, "errSavingsAmountNumber");
 
       const belowMinRes = createAssetSchema.safeParse({
         name: "Savings",
         type: AssetType.BANK,
         savingsAmount: -1,
       });
-      expect(belowMinRes.success).toBe(false);
+      expectLocalizedIssue(belowMinRes, "errSavingsAmountMin");
 
       const aboveMaxRes = createAssetSchema.safeParse({
         name: "Savings",
         type: AssetType.BANK,
         savingsAmount: 100_000_000,
       });
-      expect(aboveMaxRes.success).toBe(false);
+      expectLocalizedIssue(aboveMaxRes, "errSavingsAmountMax");
     });
   });
 

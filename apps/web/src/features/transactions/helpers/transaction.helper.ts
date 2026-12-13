@@ -80,6 +80,61 @@ export function getLoadingModalProps(
   };
 }
 
+export function translateFormError(
+  message: string | undefined,
+  t: (key: TranslationKey) => string,
+): string | undefined {
+  return message ? t(message as TranslationKey) : undefined;
+}
+
+export function getTransactionFormViewState({
+  editId,
+  isTxLoading,
+  isSplitMode,
+  transactionType,
+  watchToAssetId,
+  transactionTypeOptions,
+  removedAttachment,
+  existingAttachmentUrl,
+  t,
+}: {
+  editId: string | null;
+  isTxLoading: boolean;
+  isSplitMode: boolean;
+  transactionType: TransactionType;
+  watchToAssetId: string | undefined;
+  transactionTypeOptions: Array<{ label: string; value: string }>;
+  removedAttachment: boolean;
+  existingAttachmentUrl: string | null | undefined;
+  t: (key: TranslationKey) => string;
+}) {
+  const isExternalTransfer =
+    transactionType === "TRANSFER" &&
+    (watchToAssetId === "EXTERNAL" || !watchToAssetId);
+  const tabsState = isTxLoading
+    ? { value: "LOADING", options: [{ label: "", value: "LOADING" }] }
+    : { value: transactionType, options: transactionTypeOptions };
+  const externalLabels = isExternalTransfer
+    ? {
+        categoryLabel: t("optionalCategory"),
+        notePlaceholder: t("recipientOrNotePlaceholder"),
+      }
+    : { categoryLabel: undefined, notePlaceholder: undefined };
+
+  return {
+    showCategoryList:
+      isTxLoading || isCategoryType(transactionType) || isExternalTransfer,
+    showPresetBar: !editId && !isTxLoading && !isSplitMode,
+    canEnterSplitMode:
+      !isTxLoading && transactionType === "EXPENSE" && !isSplitMode,
+    tabsValue: tabsState.value,
+    tabsContentOptions: tabsState.options,
+    attachmentUrl: removedAttachment ? null : existingAttachmentUrl,
+    headerTitle: editId ? t("editTransaction") : t("addTransaction"),
+    ...externalLabels,
+  };
+}
+
 interface SubmitTransactionParams {
   transactionType: TransactionType;
   data: CreateTransactionFormValues;
