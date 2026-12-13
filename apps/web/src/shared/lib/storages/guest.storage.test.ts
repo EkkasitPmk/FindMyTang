@@ -10,7 +10,6 @@ let mockCategories: LocalCategory[] = [];
 let deletedAssetKeys: string[] = [];
 let deletedCategoryKeys: string[] = [];
 let deletedTxKeys: string[] = [];
-let deletedRecurKeys: string[] = [];
 let mockAssetCount = 1;
 let mockTxCount = 2;
 
@@ -71,10 +70,10 @@ vi.mock("./dexie.storage", async (importOriginal) => {
       recurringExpenses: {
         count: vi.fn(async () => 0),
         clear: vi.fn(async () => {}),
-        where: () => ({
-          belowOrEqual: () => ({
-            primaryKeys: vi.fn(async () => deletedRecurKeys),
-          }),
+        where: vi.fn(() => {
+          throw new Error(
+            "SchemaError: KeyPath deletedAt on object store recurringExpenses is not indexed",
+          );
         }),
         bulkDelete: vi.fn(async () => {}),
       },
@@ -107,7 +106,6 @@ describe("Guest Storage", () => {
     deletedAssetKeys = [];
     deletedCategoryKeys = [];
     deletedTxKeys = [];
-    deletedRecurKeys = [];
     mockAssetCount = 1;
     mockTxCount = 2;
     vi.clearAllMocks();
@@ -291,7 +289,6 @@ describe("Guest Storage", () => {
       deletedAssetKeys = [];
       deletedCategoryKeys = [];
       deletedTxKeys = [];
-      deletedRecurKeys = [];
 
       await useGuestStore.getState().runAutoDeleteTasks();
 
@@ -300,13 +297,13 @@ describe("Guest Storage", () => {
         today,
       );
       expect(db.assets.bulkDelete).not.toHaveBeenCalled();
+      expect(db.recurringExpenses.where).not.toHaveBeenCalled();
     });
 
     it("deletes expired records and records timestamp when expired records exist", async () => {
       deletedAssetKeys = ["asset-old"];
       deletedCategoryKeys = ["cat-old"];
       deletedTxKeys = ["tx-old"];
-      deletedRecurKeys = ["rec-old"];
 
       await useGuestStore.getState().runAutoDeleteTasks();
 
@@ -317,7 +314,8 @@ describe("Guest Storage", () => {
       expect(db.assets.bulkDelete).toHaveBeenCalledWith(["asset-old"]);
       expect(db.categories.bulkDelete).toHaveBeenCalledWith(["cat-old"]);
       expect(db.transactions.bulkDelete).toHaveBeenCalledWith(["tx-old"]);
-      expect(db.recurringExpenses.bulkDelete).toHaveBeenCalledWith(["rec-old"]);
+      expect(db.recurringExpenses.where).not.toHaveBeenCalled();
+      expect(db.recurringExpenses.bulkDelete).not.toHaveBeenCalled();
     });
   });
 
