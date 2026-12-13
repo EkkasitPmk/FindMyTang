@@ -55,7 +55,6 @@ export default function FinancialSnapshotClient({
       transfer={summary?.transfer || 0}
       adjustment={summary?.adjustment || 0}
       netChange={summary?.net || 0}
-      hasAssets={Boolean(assets?.some((asset) => !asset.isArchived))}
       isPrivate={isPrivate}
       onTogglePrivacy={togglePrivacy}
       isLoading={isAssetsPending && isSummaryPending}
