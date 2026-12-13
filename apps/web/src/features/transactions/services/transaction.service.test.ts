@@ -491,17 +491,20 @@ describe("transaction.service", () => {
       expect(mockAssets[0].balance).toBe(1000);
       expect(mockAssets[1].balance).toBe(5300);
 
-      // 4. ADJUSTMENT sets amount relative to target balance
+      // 4. ADJUSTMENT sets amount relative to target balance and strips any categoryId
       // target balance = 1500, current balance = 1000 => amount = 500
-      await createTransactionApi(
+      const adjTx = await createTransactionApi(
         {
           amount: 1500,
           transactionDate: "2026-07-08T00:00:00.000Z",
           assetId: "asset-1",
-        },
+          categoryId: "cat-1",
+        } as unknown as Parameters<typeof createTransactionApi>[0],
         "ADJUSTMENT",
       );
       expect(mockAssets[0].balance).toBe(1500);
+      expect(adjTx.categoryId).toBeNull();
+      expect(adjTx.category).toBeUndefined();
 
       // ADJUSTMENT with unknown asset keeps data.amount
       const unknownAdj = await createTransactionApi(
@@ -829,10 +832,28 @@ describe("transaction.service", () => {
           deletedAt: null,
           syncStatus: "synced",
         },
+        {
+          id: "tx-adj-legacy",
+          amount: 50,
+          date: "2026-07-02T00:00:00.000Z",
+          type: "ADJUSTMENT" as unknown as LocalTransaction["type"],
+          assetId: "asset-1",
+          categoryId: "cat-1",
+          toAssetId: null,
+          note: null,
+          attachmentUrl: null,
+          createdAt: "2026-07-02T00:00:00.000Z",
+          updatedAt: "2026-07-02T00:00:00.000Z",
+          deletedAt: null,
+          syncStatus: "synced",
+        },
       ];
 
       const tx = await getTransactionApi("tx-1");
       expect(tx.id).toBe("tx-1");
+
+      const legacyAdj = await getTransactionApi("tx-adj-legacy");
+      expect(legacyAdj.category).toBeUndefined();
 
       await expect(getTransactionApi("unknown-tx")).rejects.toThrow(
         "Transaction not found",
@@ -939,26 +960,30 @@ describe("transaction.service", () => {
       expect(updated.attachmentUrl).toBeNull();
       expect(mockAssets[0].balance).toBe(700);
 
-      // Update to ADJUSTMENT
-      await updateTransactionApi("tx-1", {
+      // Update to ADJUSTMENT clears categoryId even if one is passed
+      const adjUpdated = await updateTransactionApi("tx-1", {
         type: "ADJUSTMENT",
         assetId: "asset-1",
         transactionDate: "2026-07-01T00:00:00.000Z",
         amount: 1000,
-        categoryId: null,
+        categoryId: "cat-1",
       });
       // asset balance becomes target amount (1000)
       expect(mockAssets[0].balance).toBe(1000);
+      expect(adjUpdated.categoryId).toBeNull();
+      expect(adjUpdated.category).toBeUndefined();
 
-      // Update to TRANSFER with valid toAssetId
+      // Update to TRANSFER with valid toAssetId and explicit null categoryId
       const transferUpdated = await updateTransactionApi("tx-1", {
         type: "TRANSFER",
         assetId: "asset-1",
         toAssetId: "asset-2",
+        categoryId: null,
         amount: 500,
         transactionDate: "2026-07-01T00:00:00.000Z",
       });
       expect(transferUpdated.toAssetId).toBe("asset-2");
+      expect(transferUpdated.categoryId).toBeNull();
 
       // Update with empty string toAssetId (converts to null)
       const emptyToAssetUpdated = await updateTransactionApi("tx-1", {

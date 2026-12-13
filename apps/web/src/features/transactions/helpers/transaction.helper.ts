@@ -167,7 +167,7 @@ function resolveSubmitCategoryId(
   categoryId?: string,
   isSplitExpense = false,
 ): string | undefined {
-  if (isSplitExpense) return undefined;
+  if (isSplitExpense || type === "ADJUSTMENT") return undefined;
   if (type !== "TRANSFER") return categoryId;
 
   return isExternal ? categoryId || undefined : undefined;

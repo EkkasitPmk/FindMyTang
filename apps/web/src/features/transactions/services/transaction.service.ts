@@ -196,7 +196,10 @@ const mapLocalToTransactionResponse = async (
     type: t.type as unknown as TransactionType,
   } as unknown as TransactionResponse;
 
-  if (t.categoryId) {
+  if (
+    t.categoryId &&
+    t.type !== ("ADJUSTMENT" as unknown as DexieTransactionType)
+  ) {
     const category = await db.categories.get(t.categoryId);
     if (category) {
       mapped.category = mapCategoryRelation(category);
@@ -314,7 +317,9 @@ const createGuestTransactionApi = async (
   }
 
   const resolvedCategoryId =
-    "categoryId" in data && data.categoryId ? data.categoryId : null;
+    type !== "ADJUSTMENT" && "categoryId" in data && data.categoryId
+      ? data.categoryId
+      : null;
 
   const newTx: LocalTransaction = {
     id: uuidv4(),
@@ -685,17 +690,19 @@ const updateGuestTransactionApi = async (
   const deletedAt =
     data.deletedAt === undefined ? existing.deletedAt : data.deletedAt;
   const toAssetId = resolveGuestToAssetId(existing.toAssetId, data.toAssetId);
-  const resolvedCategoryId =
+  const nextCategoryId =
     data.categoryId === undefined
       ? existing.categoryId
       : data.categoryId || null;
+  const resolvedCategoryId =
+    nextType === "ADJUSTMENT" || isSplitAfterUpdate ? null : nextCategoryId;
 
   const updated: LocalTransaction = {
     ...existing,
     type: nextType as unknown as DexieTransactionType,
     amount: nextAmount,
     assetId: data.assetId ?? existing.assetId,
-    categoryId: isSplitAfterUpdate ? null : resolvedCategoryId,
+    categoryId: resolvedCategoryId,
     toAssetId,
     date: data.transactionDate ?? existing.date,
     note: data.note ?? existing.note,

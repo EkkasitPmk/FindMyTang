@@ -392,6 +392,11 @@ describe("transaction.helper", () => {
         t: mockTranslate,
       });
 
+      expect(mockCreateMutate).toHaveBeenLastCalledWith({
+        type: "ADJUSTMENT",
+        data: expect.objectContaining({ categoryId: undefined }),
+      });
+
       submitTransaction({
         transactionType: "INCOME",
         data: {

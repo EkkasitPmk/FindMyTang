@@ -39,6 +39,14 @@ export function TransactionIcon({
     );
   }
 
+  if (transaction.type === "ADJUSTMENT") {
+    return (
+      <span className="bg-info/15 rounded-lg p-2 text-info inline-flex items-center justify-center shrink-0">
+        <SlidersHorizontal size={18} />
+      </span>
+    );
+  }
+
   if (transaction.category?.icon) {
     return (
       <CategoryIconBox
@@ -59,14 +67,6 @@ export function TransactionIcon({
     return (
       <span className="bg-transfer/15 rounded-lg p-2 text-transfer inline-flex items-center justify-center shrink-0">
         <ArrowRightLeft size={18} />
-      </span>
-    );
-  }
-
-  if (transaction.type === "ADJUSTMENT") {
-    return (
-      <span className="bg-info/15 rounded-lg p-2 text-info inline-flex items-center justify-center shrink-0">
-        <SlidersHorizontal size={18} />
       </span>
     );
   }

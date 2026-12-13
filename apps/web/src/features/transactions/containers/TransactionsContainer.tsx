@@ -438,9 +438,11 @@ export default function TransactionsContainer({
     setTransactionType(nextType);
     setActivePresetId(null);
     clearErrors();
-    if (nextType === "TRANSFER") {
+    if (nextType === "TRANSFER" || nextType === "ADJUSTMENT") {
       const initialCategory =
-        existingTx?.type === "TRANSFER" ? (existingTx.categoryId ?? "") : "";
+        nextType === "TRANSFER" && existingTx?.type === "TRANSFER"
+          ? (existingTx.categoryId ?? "")
+          : "";
       setValue("categoryId", initialCategory);
     }
   };
