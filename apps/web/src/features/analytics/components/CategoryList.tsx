@@ -8,12 +8,15 @@ import {
   TransactionType,
 } from "@/shared/lib/types/transaction.type";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
+import { formatPercentage } from "../helpers/analytics.helper";
+import type { AnalyticsPeriod } from "../types/analytics.type";
 
 interface CategoryListProps {
   data: CategoryBreakdownItem[];
   month: number;
   year: number;
   type?: "EXPENSE" | "INCOME" | "TRANSFER" | "ADJUSTMENT";
+  period?: AnalyticsPeriod;
 }
 
 export const CategoryList = ({
@@ -21,6 +24,7 @@ export const CategoryList = ({
   month,
   year,
   type = "EXPENSE",
+  period = "month",
 }: CategoryListProps) => {
   const { t } = useTranslation();
 
@@ -37,10 +41,15 @@ export const CategoryList = ({
         else if (item.categoryId === "uncategorized_adjustment")
           itemType = "ADJUSTMENT";
 
+        const href =
+          period === "year"
+            ? `/analytics/category/${item.categoryId}?period=year&year=${year}`
+            : `/analytics/category/${item.categoryId}?month=${month}&year=${year}`;
+
         return (
           <Link
             key={item.categoryId}
-            href={`/analytics/category/${item.categoryId}?month=${month}&year=${year}`}
+            href={href}
             className="flex items-center justify-between px-3 py-2 bg-surface rounded-xl border border-border transition-colors"
           >
             <div className="flex items-center gap-3">
@@ -61,8 +70,8 @@ export const CategoryList = ({
                 <p className="text-[0.9375rem] font-medium text-primary-text">
                   {item.categoryName}
                 </p>
-                <p className="text-[0.75rem] text-secondary-text">
-                  {item.percentage.toFixed(1)}% • {item.transactionCount}{" "}
+                <p className="text-[0.75rem] text-secondary-text tabular-nums">
+                  {formatPercentage(item.percentage)}% • {item.transactionCount}{" "}
                   {t("items")}
                 </p>
               </div>

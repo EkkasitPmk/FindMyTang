@@ -1,3 +1,5 @@
+import { formatPercentage } from "../helpers/analytics.helper";
+
 export interface CategoryBreakdownChartLabelProps {
   cx?: number;
   cy?: number;
@@ -36,6 +38,7 @@ export const CategoryBreakdownChartLabel = (
   const textX = endX + (endX > cx ? 4 : -4);
 
   const percentage = payload?.percentage ?? percent * 100;
+  if (percentage < 3) return null;
 
   return (
     <g>
@@ -48,7 +51,7 @@ export const CategoryBreakdownChartLabel = (
         className="text-[0.625rem] font-medium"
       >
         <tspan x={textX} dy="-0em">
-          • {payload?.categoryName || ""} {percentage.toFixed(1)}%
+          • {payload?.categoryName || ""} {formatPercentage(percentage)}%
         </tspan>
       </text>
     </g>

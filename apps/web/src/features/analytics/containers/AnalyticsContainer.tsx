@@ -13,15 +13,23 @@ import { AssetDistributionContainer } from "./AssetDistributionContainer";
 import { PieChart, TrendingUp, Wallet } from "lucide-react";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
 import type { CategoryBreakdownResponse } from "../schemas/analytics.response.schema";
+import type {
+  AnalyticsPeriod,
+  ReportBreakdownType,
+} from "../types/analytics.type";
 
 export default function AnalyticsContainer({
   initialCategoryBreakdown,
+  initialPeriod,
   initialMonth,
   initialYear,
+  initialType,
 }: Readonly<{
   initialCategoryBreakdown?: CategoryBreakdownResponse;
+  initialPeriod?: AnalyticsPeriod;
   initialMonth?: number;
   initialYear?: number;
+  initialType?: ReportBreakdownType;
 }>) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<"category" | "trends" | "assets">(
@@ -75,8 +83,10 @@ export default function AnalyticsContainer({
           >
             <CategoryBreakdownContainer
               initialData={initialCategoryBreakdown}
+              initialPeriod={initialPeriod}
               initialMonth={initialMonth}
               initialYear={initialYear}
+              initialType={initialType}
             />
           </TabsContent>
           <TabsContent value="trends" className="h-full flex flex-col min-h-0">

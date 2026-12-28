@@ -1,6 +1,7 @@
 import { AssetDistributionGroup } from "../schemas/analytics.response.schema";
 import { formatCurrency } from "@/shared/lib/utils/currency.util";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
+import { formatPercentage } from "../helpers/analytics.helper";
 
 interface AssetDistributionBarProps {
   data: AssetDistributionGroup[];
@@ -33,7 +34,7 @@ export const AssetDistributionBar = ({
               width: `${item.percentage}%`,
               backgroundColor: `var(--chart-${(i % 5) + 1})`,
             }}
-            title={`${item.assetType}: ${item.percentage.toFixed(1)}%`}
+            title={`${item.assetType}: ${formatPercentage(item.percentage)}%`}
           />
         ))}
       </div>
@@ -42,13 +43,13 @@ export const AssetDistributionBar = ({
         {data.map((item, i) => (
           <div
             key={item.assetType}
-            className="flex items-center gap-1.5 text-xs text-secondary-text"
+            className="flex items-center gap-1.5 text-xs text-secondary-text tabular-nums"
           >
             <div
               className="w-2.5 h-2.5 rounded-full"
               style={{ backgroundColor: `var(--chart-${(i % 5) + 1})` }}
             />
-            <span>{item.percentage.toFixed(1)}%</span>
+            <span>{formatPercentage(item.percentage)}%</span>
           </div>
         ))}
       </div>
