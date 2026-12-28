@@ -1,16 +1,25 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMonthlyTrends } from "../hooks/trends.hook";
+import { useTransactionYearsQuery } from "@/features/transactions/hooks/transaction.hook";
 import { MonthlyTrendsChart } from "../components/MonthlyTrendsChart";
 import { MonthlyTrendsTable } from "../components/MonthlyTrendsTable";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { PeriodSelector } from "@/shared/components/customs/PeriodSelector";
+import { findAdjacentYear } from "../helpers/analytics.helper";
 
 export const MonthlyTrendsContainer = () => {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
 
   const { data, isLoading } = useMonthlyTrends(year);
+  const { data: availableYearsData } = useTransactionYearsQuery();
+  const availableYears = useMemo(
+    () => Array.from(new Set(availableYearsData ?? [])).sort((a, b) => b - a),
+    [availableYearsData],
+  );
+  const prevYearTarget = findAdjacentYear(availableYears, year, "prev");
+  const nextYearTarget = findAdjacentYear(availableYears, year, "next");
 
   const renderContent = () => {
     if (isLoading) {
@@ -130,9 +139,18 @@ export const MonthlyTrendsContainer = () => {
         <PeriodSelector
           mode="year"
           year={year}
-          onPrev={() => setYear((y) => y - 1)}
-          onNext={() => setYear((y) => y + 1)}
-          disableNext={year >= currentYear}
+          onPrev={() => {
+            if (prevYearTarget !== null) setYear(prevYearTarget);
+          }}
+          onNext={() => {
+            if (nextYearTarget !== null) setYear(nextYearTarget);
+          }}
+          onSelectYear={(nextYear) => {
+            if (availableYears.includes(nextYear)) setYear(nextYear);
+          }}
+          years={availableYears}
+          disablePrev={prevYearTarget === null}
+          disableNext={nextYearTarget === null}
         />
       </div>
 
