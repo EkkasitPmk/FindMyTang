@@ -43,6 +43,7 @@ vi.mock("@/shared/lib/storages/dexie.storage", async (importOriginal) => {
         get: vi.fn(async (id: string) =>
           mockCategories.find((c) => c.id === id),
         ),
+        toArray: vi.fn(async () => [...mockCategories]),
         filter: vi.fn((predicate: (c: LocalCategory) => boolean) => ({
           toArray: vi.fn(async () => mockCategories.filter(predicate)),
         })),
@@ -524,5 +525,162 @@ describe("Guest Analytics & Drilldown with Split Transactions", () => {
       { params: { month: 12, year: 2026 } },
     );
     expect(cloudDrilldown.summary.currentMonth).toBe(500);
+  });
+
+  it("computes guest yearly breakdown across months including Dec 31 ms boundary and soft-deleted categories", async () => {
+    mockCategories.push({
+      id: "cat-archived-hobby",
+      name: "Old Hobby",
+      type: CategoryType.EXPENSE,
+      color: "#10B981",
+      icon: "gamepad",
+      displayOrder: 2,
+      isSystem: false,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-06-01T00:00:00.000Z",
+      deletedAt: "2026-06-01T00:00:00.000Z",
+    });
+    mockTransactions.push(
+      {
+        id: "tx-dec31-ms",
+        amount: 200,
+        date: "2026-12-31T23:59:59.999Z",
+        type: TransactionType.EXPENSE,
+        assetId: "asset-1",
+        categoryId: "cat-archived-hobby",
+        note: "NYE hobby",
+        createdAt: "2026-12-31T23:59:59.999Z",
+        updatedAt: "2026-12-31T23:59:59.999Z",
+        deletedAt: null,
+      },
+      {
+        id: "tx-2025-excluded",
+        amount: 999,
+        date: "2025-12-31T23:59:59.999Z",
+        type: TransactionType.EXPENSE,
+        assetId: "asset-1",
+        categoryId: "cat-food",
+        note: "Last year",
+        createdAt: "2025-12-31T23:59:59.999Z",
+        updatedAt: "2025-12-31T23:59:59.999Z",
+        deletedAt: null,
+      },
+      {
+        id: "tx-2027-excluded",
+        amount: 888,
+        date: "2027-01-01T00:00:00.000Z",
+        type: TransactionType.EXPENSE,
+        assetId: "asset-1",
+        categoryId: "cat-food",
+        note: "Next year",
+        createdAt: "2027-01-01T00:00:00.000Z",
+        updatedAt: "2027-01-01T00:00:00.000Z",
+        deletedAt: null,
+      },
+    );
+
+    // 2026 has tx-split-dec (850), tx-single-dec (150), tx-split-nov (1000), tx-dec31-ms (200) = 2200
+    const yearly = await getCategoryBreakdownApi(1, 2026, "EXPENSE", "year");
+
+    expect(yearly.summary.expense).toBe(2200);
+    expect(yearly.breakdown).toEqual([
+      expect.objectContaining({
+        categoryId: "cat-food",
+        totalAmount: 1150,
+        transactionCount: 3,
+      }),
+      expect.objectContaining({
+        categoryId: "cat-home",
+        totalAmount: 850,
+        transactionCount: 2,
+      }),
+      expect.objectContaining({
+        categoryId: "cat-archived-hobby",
+        categoryName: "Old Hobby",
+        categoryColor: "#10B981",
+        totalAmount: 200,
+        transactionCount: 1,
+      }),
+    ]);
+  });
+
+  it("computes guest yearly YoY drilldown and 100% change when previous year is zero", async () => {
+    mockTransactions.push({
+      id: "tx-2025-food",
+      amount: 1000,
+      date: "2025-05-15T10:00:00.000Z",
+      type: TransactionType.EXPENSE,
+      assetId: "asset-1",
+      categoryId: "cat-food",
+      note: "Last year food",
+      createdAt: "2025-05-15T10:00:00.000Z",
+      updatedAt: "2025-05-15T10:00:00.000Z",
+      deletedAt: null,
+    });
+
+    // 2026 cat-food = 500 (dec split) + 150 (dec single) + 500 (nov split) = 1150; 2025 = 1000 (+15%)
+    const foodYoY = await getDrilldownApi("cat-food", 1, 2026, "year");
+    expect(foodYoY.summary).toEqual({
+      currentMonth: 1150,
+      previousMonth: 1000,
+      percentageChange: 15,
+      percentageOfTotal: (1150 / 2000) * 100,
+    });
+    expect(foodYoY.transactions).toHaveLength(3);
+
+    // 2026 cat-home = 850; 2025 cat-home = 0 -> percentageChange === 100 (matches backend)
+    const homeYoY = await getDrilldownApi("cat-home", 1, 2026, "year");
+    expect(homeYoY.summary.previousMonth).toBe(0);
+    expect(homeYoY.summary.percentageChange).toBe(100);
+  });
+
+  it("fetches cloud yearly breakdown and yearly drilldown with period=year params", async () => {
+    isGuestMode = false;
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: {
+        summary: {
+          income: 0,
+          expense: 2000,
+          transfer: 0,
+          adjust: 0,
+          net: -2000,
+        },
+        breakdown: [],
+      },
+    });
+    const yearlyBreakdown = await getCategoryBreakdownApi(
+      12,
+      2026,
+      "EXPENSE",
+      "year",
+    );
+    expect(http.get).toHaveBeenCalledWith("/analytics/categories", {
+      params: { period: "year", year: 2026, type: "EXPENSE" },
+    });
+    expect(yearlyBreakdown.summary.expense).toBe(2000);
+
+    vi.mocked(http.get).mockResolvedValueOnce({
+      data: {
+        category: {
+          id: "cat-food",
+          name: "Food",
+          color: "#FF5733",
+          icon: null,
+        },
+        summary: {
+          currentMonth: 1200,
+          previousMonth: 1000,
+          percentageChange: 20,
+          percentageOfTotal: 60,
+        },
+        transactions: [],
+      },
+    });
+    const yearlyDrilldown = await getDrilldownApi("cat-food", 12, 2026, "year");
+    expect(http.get).toHaveBeenCalledWith(
+      "/analytics/categories/cat-food/transactions",
+      { params: { period: "year", year: 2026 } },
+    );
+    expect(yearlyDrilldown.summary.currentMonth).toBe(1200);
   });
 });

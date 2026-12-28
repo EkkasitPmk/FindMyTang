@@ -7,6 +7,7 @@ import {
   drilldownResponseSchema,
   monthlyTrendsResponseSchema,
 } from "../schemas/analytics.response.schema";
+import type { AnalyticsPeriod } from "../types/analytics.type";
 
 type CategoryType = "INCOME" | "EXPENSE" | "TRANSFER" | "ADJUSTMENT";
 
@@ -37,9 +38,14 @@ export const getCategoryBreakdownServer = cache(
     month: number,
     year: number,
     type: CategoryType = "EXPENSE",
+    period: AnalyticsPeriod = "month",
   ) {
+    const query =
+      period === "year"
+        ? `period=year&year=${year}&type=${type}`
+        : `month=${month}&year=${year}&type=${type}`;
     return getAnalyticsServer(
-      `/analytics/categories?month=${month}&year=${year}&type=${type}`,
+      `/analytics/categories?${query}`,
       categoryBreakdownResponseSchema,
     );
   },
@@ -67,9 +73,14 @@ export const getDrilldownServer = cache(async function getDrilldownServer(
   categoryId: string,
   month: number,
   year: number,
+  period: AnalyticsPeriod = "month",
 ) {
+  const query =
+    period === "year"
+      ? `period=year&year=${year}`
+      : `month=${month}&year=${year}`;
   return getAnalyticsServer(
-    `/analytics/categories/${encodeURIComponent(categoryId)}/transactions?month=${month}&year=${year}`,
+    `/analytics/categories/${encodeURIComponent(categoryId)}/transactions?${query}`,
     drilldownResponseSchema,
   );
 });

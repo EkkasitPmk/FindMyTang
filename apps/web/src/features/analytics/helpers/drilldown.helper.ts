@@ -1,5 +1,16 @@
 import { format } from "date-fns";
 import { DrilldownTransaction } from "../schemas/analytics.response.schema";
+import { toSatang } from "./transaction-allocation.helper";
+
+interface MonthlyDrilldownGroup {
+  monthKey: string;
+  year: number;
+  month: number;
+  dateObj: Date;
+  totalAmount: number;
+  transactionCount: number;
+  dateGroups: Record<string, { dateObj: Date; txs: DrilldownTransaction[] }>;
+}
 
 export const getTxTime = (dateStr: string): string | null => {
   const txDate = new Date(dateStr);
@@ -52,4 +63,57 @@ export const groupTransactionsByDate = (
     },
     {} as Record<string, { dateObj: Date; txs: DrilldownTransaction[] }>,
   );
+};
+
+export const groupTransactionsByMonth = (
+  transactions: DrilldownTransaction[],
+): MonthlyDrilldownGroup[] => {
+  const buckets = new Map<
+    string,
+    {
+      year: number;
+      month: number;
+      dateObj: Date;
+      totalSatang: number;
+      txs: DrilldownTransaction[];
+    }
+  >();
+
+  for (const tx of transactions) {
+    const txDate = new Date(tx.date);
+    const year = txDate.getFullYear();
+    const month = txDate.getMonth() + 1;
+    const monthKey = `${year}-${String(month).padStart(2, "0")}`;
+
+    let bucket = buckets.get(monthKey);
+    if (!bucket) {
+      bucket = {
+        year,
+        month,
+        dateObj: new Date(year, month - 1, 1),
+        totalSatang: 0,
+        txs: [],
+      };
+      buckets.set(monthKey, bucket);
+    }
+    bucket.totalSatang += toSatang(tx.amount);
+    bucket.txs.push(tx);
+  }
+
+  return Array.from(buckets.entries())
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([monthKey, bucket]) => {
+      const sortedTxs = [...bucket.txs].sort(
+        (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+      );
+      return {
+        monthKey,
+        year: bucket.year,
+        month: bucket.month,
+        dateObj: bucket.dateObj,
+        totalAmount: bucket.totalSatang / 100,
+        transactionCount: sortedTxs.length,
+        dateGroups: groupTransactionsByDate(sortedTxs),
+      };
+    });
 };
