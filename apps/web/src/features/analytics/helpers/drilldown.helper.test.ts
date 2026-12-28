@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { enUS } from "date-fns/locale";
 import {
   getAssetBadgeStyle,
   getTxAmountDisplay,
   getTxTime,
   groupTransactionsByDate,
   groupTransactionsByMonth,
+  resolveSummaryLabels,
 } from "./drilldown.helper";
 import { DrilldownTransaction } from "../schemas/analytics.response.schema";
+import {
+  translations,
+  type TranslationKey,
+} from "@/shared/lib/configs/translations.config";
 
 describe("drilldown.helper", () => {
   describe("getTxTime", () => {
@@ -189,6 +195,76 @@ describe("drilldown.helper", () => {
 
       const months = groupTransactionsByMonth([plusAdj, minusAdj]);
       expect(months[0].totalAmount).toBe(-29);
+    });
+  });
+
+  describe("resolveSummaryLabels", () => {
+    const t = (key: TranslationKey) => translations.en[key];
+    const currentPeriod = { month: 3, year: 2026 };
+
+    it("resolves current and past year labels", () => {
+      expect(
+        resolveSummaryLabels("year", undefined, 2026, currentPeriod, t, enUS),
+      ).toEqual({
+        currentLabel: "Total This Year",
+        currentBarLabel: "This Year",
+        prevBarLabel: "Last Year",
+        compareLabel: "from last year",
+      });
+
+      expect(
+        resolveSummaryLabels("year", undefined, undefined, currentPeriod, t, enUS),
+      ).toEqual({
+        currentLabel: "Total This Year",
+        currentBarLabel: "This Year",
+        prevBarLabel: "Last Year",
+        compareLabel: "from last year",
+      });
+
+      expect(
+        resolveSummaryLabels("year", undefined, 2025, currentPeriod, t, enUS),
+      ).toEqual({
+        currentLabel: "Year 2025",
+        currentBarLabel: "2025",
+        prevBarLabel: "2024",
+        compareLabel: "from last year",
+      });
+    });
+
+    it("resolves current and past month labels including January rollover", () => {
+      expect(
+        resolveSummaryLabels(
+          "month",
+          undefined,
+          undefined,
+          currentPeriod,
+          t,
+          enUS,
+        ),
+      ).toEqual({
+        currentLabel: "Total This Month",
+        currentBarLabel: "This month",
+        prevBarLabel: "Last Month",
+        compareLabel: "from last month",
+      });
+
+      expect(
+        resolveSummaryLabels("month", 3, 2026, currentPeriod, t, enUS),
+      ).toEqual({
+        currentLabel: "Total This Month",
+        currentBarLabel: "This month",
+        prevBarLabel: "Last Month",
+        compareLabel: "from last month",
+      });
+
+      expect(
+        resolveSummaryLabels("month", 1, 2026, currentPeriod, t, enUS),
+      ).toEqual({
+        currentLabel: "January 2026",
+        currentBarLabel: "Jan",
+        prevBarLabel: "Dec",
+        compareLabel: "from last month",
+      });
     });
   });
 });

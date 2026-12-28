@@ -304,13 +304,16 @@ export const useTransactionYearsQuery = (options?: { enabled?: boolean }) => {
 export const useAvailableDatesQuery = (
   assetId?: string,
   isDeleted?: boolean,
-  options?: { initialData?: Record<string, string[]> },
+  options?: {
+    initialData?: Record<string, string[]>;
+    enabled?: boolean;
+  },
 ) => {
   const isGuest = useGuestStore((state) => state.isGuest);
   return useQuery<Record<string, string[]>, AxiosError<ApiErrorResponse>>({
     queryKey: ["transactions", "availableDates", assetId, isDeleted, isGuest],
     queryFn: () => getAvailableDatesApi(assetId, isDeleted),
-    enabled: Boolean(assetId),
+    enabled: options?.enabled ?? Boolean(assetId),
     initialData: isGuest ? undefined : options?.initialData,
     staleTime: !isGuest && options?.initialData ? 30_000 : 0,
   });

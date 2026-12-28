@@ -1,6 +1,8 @@
-import { format } from "date-fns";
+import { format, type Locale } from "date-fns";
 import { DrilldownTransaction } from "../schemas/analytics.response.schema";
 import { toSatang } from "./transaction-allocation.helper";
+import type { TranslationKey } from "@/shared/lib/configs/translations.config";
+import type { AnalyticsPeriod } from "../types/analytics.type";
 
 interface MonthlyDrilldownGroup {
   monthKey: string;
@@ -116,4 +118,47 @@ export const groupTransactionsByMonth = (
         dateGroups: groupTransactionsByDate(sortedTxs),
       };
     });
+};
+
+export const resolveSummaryLabels = (
+  period: AnalyticsPeriod,
+  month: number | undefined,
+  year: number | undefined,
+  currentPeriod: { month: number; year: number },
+  t: (key: TranslationKey) => string,
+  dateLocale: Locale,
+) => {
+  const targetYear = year ?? currentPeriod.year;
+
+  if (period === "year") {
+    const isCurrentYear = !year || year === currentPeriod.year;
+    return {
+      currentLabel: isCurrentYear
+        ? t("totalThisYear")
+        : `${t("yearLabel")} ${targetYear}`,
+      currentBarLabel: isCurrentYear ? t("thisYear") : String(targetYear),
+      prevBarLabel: isCurrentYear ? t("lastYear") : String(targetYear - 1),
+      compareLabel: t("fromLastYear"),
+    };
+  }
+
+  const targetMonth = month ?? 1;
+  const isCurrentMonth =
+    (!month || month === currentPeriod.month) &&
+    (!year || year === currentPeriod.year);
+  const currentDate = new Date(targetYear, targetMonth - 1, 1);
+  const prevMonthDate = new Date(targetYear, targetMonth - 2, 1);
+
+  return {
+    currentLabel: isCurrentMonth
+      ? t("totalThisMonth")
+      : format(currentDate, "MMMM yyyy", { locale: dateLocale }),
+    currentBarLabel: isCurrentMonth
+      ? t("thisMonth")
+      : format(currentDate, "MMM", { locale: dateLocale }),
+    prevBarLabel: isCurrentMonth
+      ? t("lastMonth")
+      : format(prevMonthDate, "MMM", { locale: dateLocale }),
+    compareLabel: t("fromLastMonth"),
+  };
 };
