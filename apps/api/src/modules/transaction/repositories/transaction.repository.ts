@@ -21,6 +21,8 @@ export interface CreateTransactionData {
 
 type TransactionCursor = { date: string; createdAt: string; id: string };
 
+const MAX_FETCH_ALL_RANGE_MS = 367 * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class TransactionRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -64,6 +66,10 @@ export class TransactionRepository {
       cursor,
       cursorDirection = "next",
     } = query;
+    const fetchAll = pagination === "all";
+
+    if (fetchAll) this.assertFetchAllDateRange(query.from, query.to);
+
     const useCursor = this.supportsCursor(pagination, query.sortType);
     const where = await this.buildWhere(userId, query);
     this.applyCursorFilter(
@@ -88,8 +94,8 @@ export class TransactionRepository {
         query.sortType,
         useCursor && cursorDirection === "previous",
       ),
-      skip: useCursor ? undefined : (page - 1) * limit,
-      take: useCursor ? limit + 1 : limit,
+      skip: useCursor || fetchAll ? undefined : (page - 1) * limit,
+      take: fetchAll ? undefined : useCursor ? limit + 1 : limit,
     });
     let pageItems = items;
     if (useCursor) {
@@ -105,11 +111,38 @@ export class TransactionRepository {
       cursor,
       cursorDirection,
     );
-    const total = useCursor
-      ? 0
-      : await this.prisma.transaction.count({ where });
+    let total = 0;
+    if (fetchAll) {
+      total = pageItems.length;
+    } else if (!useCursor) {
+      total = await this.prisma.transaction.count({ where });
+    }
 
     return { items: pageItems, total, nextCursor, previousCursor };
+  }
+
+  private assertFetchAllDateRange(from?: string, to?: string): void {
+    if (!from || !to) {
+      throw new BadRequestException(
+        'pagination="all" requires both "from" and "to" date filters',
+      );
+    }
+
+    const fromDate = new Date(from);
+    const toDate = new Date(to);
+    if (
+      Number.isNaN(fromDate.getTime()) ||
+      Number.isNaN(toDate.getTime()) ||
+      fromDate > toDate
+    ) {
+      throw new BadRequestException('Invalid date range for pagination="all"');
+    }
+
+    if (toDate.getTime() - fromDate.getTime() > MAX_FETCH_ALL_RANGE_MS) {
+      throw new BadRequestException(
+        'Date range exceeds maximum allowed span for pagination="all"',
+      );
+    }
   }
 
   private async buildWhere(

@@ -727,3 +727,81 @@ describe("TransactionService Split Transactions", () => {
     });
   });
 });
+
+describe("TransactionService findAll batch signed URLs", () => {
+  it("batch-signs all attachment URLs in a single storageService.getSignedUrls call", async () => {
+    const items = [
+      { id: "tx-1", attachmentUrl: "receipt-1.jpg" },
+      { id: "tx-2", attachmentUrl: null },
+      { id: "tx-3", attachmentUrl: "receipt-2.jpg" },
+      { id: "tx-4", attachmentUrl: "missing.jpg" },
+    ];
+    const findAllByUserId = jest.fn().mockResolvedValue({
+      items,
+      total: 4,
+      nextCursor: null,
+      previousCursor: null,
+    });
+    const getSignedUrls = jest.fn().mockResolvedValue(
+      new Map<string, string | null>([
+        ["receipt-1.jpg", "https://signed.example/receipt-1.jpg"],
+        ["receipt-2.jpg", "https://signed.example/receipt-2.jpg"],
+        ["missing.jpg", null],
+      ]),
+    );
+    const getSignedUrl = jest.fn();
+
+    const service = Object.create(
+      TransactionService.prototype,
+    ) as TransactionService;
+    Object.assign(service, {
+      transactionRepository: { findAllByUserId },
+      storageService: { getSignedUrl, getSignedUrls },
+    });
+
+    const result = await service.findAll("user-1", {
+      pagination: "all",
+      from: "2026-04-01T00:00:00.000Z",
+      to: "2026-04-30T23:59:59.999Z",
+    });
+
+    expect(getSignedUrls).toHaveBeenCalledTimes(1);
+    expect(getSignedUrls).toHaveBeenCalledWith([
+      "receipt-1.jpg",
+      "receipt-2.jpg",
+      "missing.jpg",
+    ]);
+    expect(getSignedUrl).not.toHaveBeenCalled();
+    expect(result.items.map((item) => item.attachmentUrl)).toEqual([
+      "https://signed.example/receipt-1.jpg",
+      null,
+      "https://signed.example/receipt-2.jpg",
+      null,
+    ]);
+  });
+
+  it("skips storageService.getSignedUrls when no transactions have attachments", async () => {
+    const findAllByUserId = jest.fn().mockResolvedValue({
+      items: [
+        { id: "tx-1", attachmentUrl: null },
+        { id: "tx-2", attachmentUrl: null },
+      ],
+      total: 2,
+      nextCursor: null,
+      previousCursor: null,
+    });
+    const getSignedUrls = jest.fn();
+
+    const service = Object.create(
+      TransactionService.prototype,
+    ) as TransactionService;
+    Object.assign(service, {
+      transactionRepository: { findAllByUserId },
+      storageService: { getSignedUrls },
+    });
+
+    await service.findAll("user-1", {});
+
+    expect(getSignedUrls).not.toHaveBeenCalled();
+  });
+});
