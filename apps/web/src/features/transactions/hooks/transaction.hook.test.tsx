@@ -405,6 +405,58 @@ describe("transaction.hook", () => {
         { wrapper: maxPagesWrapper },
       );
     });
+
+    it('supports pagination="all" in cloud and guest modes without page/limit injection and disables paging', async () => {
+      const fetchAllResponse: PaginatedTransactionResponse = {
+        items: [mockTransaction],
+        meta: {
+          page: 1,
+          limit: 1,
+          total: 1,
+          totalPages: 1,
+        },
+      };
+      mockGetTransactionsApi.mockResolvedValue(fetchAllResponse);
+
+      // Cloud mode
+      const { wrapper: cloudWrapper } = createWrapper();
+      const cloudParams = {
+        assetId: "asset-1",
+        from: "2026-04-01T00:00:00.000Z",
+        to: "2026-04-30T23:59:59.999Z",
+        pagination: "all" as const,
+      };
+      const { result: cloudResult, unmount: unmountCloud } = renderHook(
+        () => useInfiniteTransactionsQuery(cloudParams),
+        { wrapper: cloudWrapper },
+      );
+
+      await waitFor(() => expect(cloudResult.current.isSuccess).toBe(true));
+      expect(mockGetTransactionsApi).toHaveBeenCalledWith(
+        cloudParams,
+        expect.anything(),
+      );
+      expect(cloudResult.current.hasNextPage).toBe(false);
+      expect(cloudResult.current.hasPreviousPage).toBe(false);
+      unmountCloud();
+
+      // Guest mode: must NOT inject default limit: 20 or page: 1
+      mockGetTransactionsApi.mockClear();
+      useGuestStore.setState({ isGuest: true });
+      const { wrapper: guestWrapper } = createWrapper();
+      const { result: guestResult } = renderHook(
+        () => useInfiniteTransactionsQuery(cloudParams),
+        { wrapper: guestWrapper },
+      );
+
+      await waitFor(() => expect(guestResult.current.isSuccess).toBe(true));
+      expect(mockGetTransactionsApi).toHaveBeenCalledWith(
+        cloudParams,
+        expect.anything(),
+      );
+      expect(guestResult.current.hasNextPage).toBe(false);
+      expect(guestResult.current.hasPreviousPage).toBe(false);
+    });
   });
 
   describe("useTransactionYearsQuery", () => {

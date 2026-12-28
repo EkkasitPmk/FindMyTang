@@ -188,8 +188,10 @@ export const useInfiniteTransactionsQuery = (
   },
 ) => {
   const isGuest = useGuestStore((state) => state.isGuest);
+  const isFetchAll = params?.pagination === "all";
 
-  const queryParams = isGuest ? { limit: 20, ...params } : params;
+  const queryParams =
+    isGuest && !isFetchAll ? { limit: 20, ...params } : params;
 
   return useInfiniteQuery<
     PaginatedTransactionResponse,
@@ -201,6 +203,10 @@ export const useInfiniteTransactionsQuery = (
     queryKey: ["transactions", "infinite", { isGuest, ...params }],
     enabled: options?.enabled ?? true,
     queryFn: async ({ pageParam, signal }) => {
+      if (queryParams?.pagination === "all") {
+        return getTransactionsApi(queryParams, signal);
+      }
+
       if (queryParams?.pagination === "cursor") {
         const cursorPageParam = pageParam as CursorPageParam;
         return getTransactionsApi(
@@ -219,6 +225,8 @@ export const useInfiniteTransactionsQuery = (
       );
     },
     getNextPageParam: (lastPage: PaginatedTransactionResponse) => {
+      if (queryParams?.pagination === "all") return undefined;
+
       if (queryParams?.pagination === "cursor") {
         return lastPage.meta.nextCursor
           ? { cursor: lastPage.meta.nextCursor, cursorDirection: "next" }
@@ -231,6 +239,8 @@ export const useInfiniteTransactionsQuery = (
       return undefined;
     },
     getPreviousPageParam: (firstPage: PaginatedTransactionResponse) => {
+      if (queryParams?.pagination === "all") return undefined;
+
       if (queryParams?.pagination === "cursor") {
         return firstPage.meta.previousCursor
           ? {
