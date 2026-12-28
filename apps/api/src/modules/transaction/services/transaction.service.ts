@@ -535,16 +535,20 @@ export class TransactionService implements OnModuleInit, OnModuleDestroy {
       query,
     );
 
-    // Map paths to signed URLs
-    await Promise.all(
-      result.items.map(async (item) => {
+    // Batch-sign attachment paths in a single Supabase Storage request
+    const attachmentUrls = result.items
+      .map((item) => item.attachmentUrl)
+      .filter((url): url is string => Boolean(url));
+
+    if (attachmentUrls.length > 0) {
+      const signedUrlMap =
+        await this.storageService.getSignedUrls(attachmentUrls);
+      for (const item of result.items) {
         if (item.attachmentUrl) {
-          item.attachmentUrl = await this.storageService.getSignedUrl(
-            item.attachmentUrl,
-          );
+          item.attachmentUrl = signedUrlMap.get(item.attachmentUrl) ?? null;
         }
-      }),
-    );
+      }
+    }
 
     return result;
   }

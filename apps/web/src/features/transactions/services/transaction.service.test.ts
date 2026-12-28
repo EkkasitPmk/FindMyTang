@@ -755,6 +755,96 @@ describe("transaction.service", () => {
       expect(lowestRes.items[0].id).toBe("tx-has-date");
     });
 
+    it('getTransactionsApi supports pagination="all" in guest mode without slicing and validates date bounds', async () => {
+      mockTransactions = Array.from({ length: 125 }, (_, i) => ({
+        id: `tx-bulk-${i + 1}`,
+        amount: 10 + i,
+        date: "2026-04-15T12:00:00.000Z",
+        type: "EXPENSE" as unknown as LocalTransaction["type"],
+        assetId: "asset-1",
+        categoryId: null,
+        toAssetId: null,
+        note: `Item ${i + 1}`,
+        attachmentUrl: null,
+        createdAt: "2026-04-15T12:00:00.000Z",
+        updatedAt: "2026-04-15T12:00:00.000Z",
+        deletedAt: null,
+        syncStatus: "synced",
+      }));
+
+      const allRes = await getTransactionsApi({
+        assetId: "asset-1",
+        from: "2026-04-01T00:00:00.000Z",
+        to: "2026-04-30T23:59:59.999Z",
+        pagination: "all",
+      });
+      expect(allRes.items).toHaveLength(125);
+      expect(allRes.meta).toEqual({
+        page: 1,
+        limit: 125,
+        total: 125,
+        totalPages: 1,
+      });
+
+      const emptyRes = await getTransactionsApi({
+        assetId: "asset-1",
+        from: "2026-05-01T00:00:00.000Z",
+        to: "2026-05-31T23:59:59.999Z",
+        pagination: "all",
+      });
+      expect(emptyRes.items).toEqual([]);
+      expect(emptyRes.meta).toEqual({
+        page: 1,
+        limit: 0,
+        total: 0,
+        totalPages: 0,
+      });
+
+      // Boundary: 367 days is allowed
+      const boundaryRes = await getTransactionsApi({
+        from: "2024-01-01T00:00:00.000Z",
+        to: "2025-01-02T00:00:00.000Z",
+        pagination: "all",
+      });
+      expect(boundaryRes.meta.totalPages).toBe(0);
+
+      // Missing from/to
+      await expect(getTransactionsApi({ pagination: "all" })).rejects.toThrow(
+        'pagination="all" requires both "from" and "to"',
+      );
+      await expect(
+        getTransactionsApi({
+          pagination: "all",
+          from: "2026-04-01T00:00:00.000Z",
+        }),
+      ).rejects.toThrow('pagination="all" requires both "from" and "to"');
+
+      // Invalid date, inverted range, and > 367 days
+      await expect(
+        getTransactionsApi({
+          pagination: "all",
+          from: "not-a-date",
+          to: "2026-04-30T23:59:59.999Z",
+        }),
+      ).rejects.toThrow('Invalid date range for pagination="all"');
+      await expect(
+        getTransactionsApi({
+          pagination: "all",
+          from: "2026-05-01T00:00:00.000Z",
+          to: "2026-04-01T00:00:00.000Z",
+        }),
+      ).rejects.toThrow('Invalid date range for pagination="all"');
+      await expect(
+        getTransactionsApi({
+          pagination: "all",
+          from: "2024-01-01T00:00:00.000Z",
+          to: "2025-01-02T00:00:00.001Z",
+        }),
+      ).rejects.toThrow(
+        'Date range exceeds maximum allowed span for pagination="all"',
+      );
+    });
+
     it("getAvailableDatesApi groups years and months correctly", async () => {
       mockTransactions = [
         {

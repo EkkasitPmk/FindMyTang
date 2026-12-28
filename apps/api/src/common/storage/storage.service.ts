@@ -99,6 +99,23 @@ export class StorageService {
     }
   }
 
+  private resolveStoragePath(
+    pathOrUrl: string,
+  ): { kind: "storage"; path: string } | { kind: "external"; url: string } {
+    if (pathOrUrl.startsWith("http")) {
+      const parts = pathOrUrl.split(`/${this.bucketName}/`);
+      if (parts.length > 1) {
+        return {
+          kind: "storage",
+          path: parts.slice(1).join(`/${this.bucketName}/`),
+        };
+      }
+      return { kind: "external", url: pathOrUrl };
+    }
+
+    return { kind: "storage", path: pathOrUrl };
+  }
+
   async getSignedUrl(
     pathOrUrl: string | null | undefined,
     expiresInSeconds = 3600,
@@ -106,24 +123,90 @@ export class StorageService {
     if (!this.supabase || !pathOrUrl) return null;
 
     try {
-      let path = pathOrUrl;
-      if (pathOrUrl.startsWith("http")) {
-        const parts = pathOrUrl.split(`/${this.bucketName}/`);
-        if (parts.length > 1) {
-          path = parts[1];
-        } else {
-          return pathOrUrl;
-        }
-      }
+      const resolved = this.resolveStoragePath(pathOrUrl);
+      if (resolved.kind === "external") return resolved.url;
+      if (!resolved.path) return null;
 
       const { data } = await this.supabase.storage
         .from(this.bucketName)
-        .createSignedUrl(path, expiresInSeconds);
+        .createSignedUrl(resolved.path, expiresInSeconds);
 
       return data?.signedUrl || null;
     } catch (e) {
       this.logger.error("Failed to generate signed URL:", e);
       return null;
+    }
+  }
+
+  async getSignedUrls(
+    pathsOrUrls: string[],
+    expiresInSeconds = 3600,
+  ): Promise<Map<string, string | null>> {
+    const result = new Map<string, string | null>();
+    if (pathsOrUrls.length === 0) return result;
+
+    if (!this.supabase) {
+      for (const raw of pathsOrUrls) {
+        result.set(raw, null);
+      }
+      return result;
+    }
+
+    const storageInputsByPath = new Map<string, string[]>();
+    for (const raw of pathsOrUrls) {
+      if (result.has(raw)) continue;
+      if (!raw) {
+        result.set(raw, null);
+        continue;
+      }
+
+      const resolved = this.resolveStoragePath(raw);
+      if (resolved.kind === "external") {
+        result.set(raw, resolved.url);
+        continue;
+      }
+      if (!resolved.path) {
+        result.set(raw, null);
+        continue;
+      }
+
+      result.set(raw, null);
+      const keys = storageInputsByPath.get(resolved.path);
+      if (keys) {
+        keys.push(raw);
+      } else {
+        storageInputsByPath.set(resolved.path, [raw]);
+      }
+    }
+
+    const uniquePaths = Array.from(storageInputsByPath.keys());
+    if (uniquePaths.length === 0) return result;
+
+    try {
+      const { data, error } = await this.supabase.storage
+        .from(this.bucketName)
+        .createSignedUrls(uniquePaths, expiresInSeconds);
+
+      if (error) {
+        this.logger.error("Failed to generate signed URLs:", error);
+        return result;
+      }
+
+      (data ?? []).forEach((entry, index) => {
+        const path = entry.path ?? uniquePaths[index];
+        const rawKeys = path ? storageInputsByPath.get(path) : undefined;
+        if (!rawKeys) return;
+
+        const signedUrl = entry.error ? null : entry.signedUrl || null;
+        for (const rawKey of rawKeys) {
+          result.set(rawKey, signedUrl);
+        }
+      });
+
+      return result;
+    } catch (e) {
+      this.logger.error("Failed to generate signed URLs:", e);
+      return result;
     }
   }
 

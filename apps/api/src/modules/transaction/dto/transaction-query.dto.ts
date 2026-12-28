@@ -41,13 +41,13 @@ export class TransactionQueryDto {
 
   @ApiProperty({
     description: "Pagination strategy",
-    enum: ["page", "cursor"],
+    enum: ["page", "cursor", "all"],
     required: false,
     default: "page",
   })
   @IsOptional()
-  @IsIn(["page", "cursor"])
-  pagination?: "page" | "cursor" = "page";
+  @IsIn(["page", "cursor", "all"])
+  pagination?: "page" | "cursor" | "all" = "page";
 
   @ApiProperty({
     description: "Opaque cursor returned by the previous request",

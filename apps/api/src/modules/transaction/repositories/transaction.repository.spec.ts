@@ -1,3 +1,4 @@
+import { BadRequestException } from "@nestjs/common";
 import { TransactionRepository } from "./transaction.repository";
 import type { Transaction } from "@prisma/client";
 
@@ -174,5 +175,112 @@ describe("TransactionRepository split queries", () => {
         }),
       }),
     );
+  });
+});
+
+describe('TransactionRepository pagination="all"', () => {
+  const createRepo = (items: Partial<Transaction>[] = []) => {
+    const findMany = jest.fn().mockResolvedValue(items);
+    const count = jest.fn().mockResolvedValue(999);
+    const repository = Object.create(
+      TransactionRepository.prototype,
+    ) as TransactionRepository;
+    Object.assign(repository, {
+      prisma: { transaction: { findMany, count } },
+    });
+    return { repository, findMany, count };
+  };
+
+  it("fetches all matching rows without skip/take and skips count()", async () => {
+    const mockItems = Array.from({ length: 125 }, (_, i) => ({
+      id: `tx-${i + 1}`,
+      date: new Date("2026-04-15T12:00:00.000Z"),
+      createdAt: new Date("2026-04-15T12:00:00.000Z"),
+    }));
+    const { repository, findMany, count } = createRepo(mockItems);
+
+    const result = await repository.findAllByUserId("user-1", {
+      pagination: "all",
+      from: "2026-04-01T00:00:00.000Z",
+      to: "2026-04-30T23:59:59.999Z",
+      assetId: "asset-1",
+      sortType: "DATE_NEWEST",
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skip: undefined,
+        take: undefined,
+      }),
+    );
+    expect(count).not.toHaveBeenCalled();
+    expect(result.items).toHaveLength(125);
+    expect(result.total).toBe(125);
+    expect(result.nextCursor).toBeNull();
+    expect(result.previousCursor).toBeNull();
+  });
+
+  it("allows spans up to 367 days (leap year + timezone slack)", async () => {
+    const { repository, findMany } = createRepo([]);
+
+    await expect(
+      repository.findAllByUserId("user-1", {
+        pagination: "all",
+        from: "2024-01-01T00:00:00.000Z",
+        to: "2025-01-02T00:00:00.000Z",
+      }),
+    ).resolves.toMatchObject({ items: [], total: 0 });
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects missing from or to date filters", async () => {
+    const { repository, findMany } = createRepo();
+
+    await expect(
+      repository.findAllByUserId("user-1", { pagination: "all" }),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      repository.findAllByUserId("user-1", {
+        pagination: "all",
+        from: "2026-04-01T00:00:00.000Z",
+      }),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      repository.findAllByUserId("user-1", {
+        pagination: "all",
+        to: "2026-04-30T23:59:59.999Z",
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid dates, inverted ranges, and spans exceeding 367 days", async () => {
+    const { repository, findMany } = createRepo();
+
+    await expect(
+      repository.findAllByUserId("user-1", {
+        pagination: "all",
+        from: "not-a-date",
+        to: "2026-04-30T23:59:59.999Z",
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      repository.findAllByUserId("user-1", {
+        pagination: "all",
+        from: "2026-05-01T00:00:00.000Z",
+        to: "2026-04-01T00:00:00.000Z",
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      repository.findAllByUserId("user-1", {
+        pagination: "all",
+        from: "2024-01-01T00:00:00.000Z",
+        to: "2025-01-02T00:00:00.001Z",
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

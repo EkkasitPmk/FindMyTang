@@ -23,6 +23,31 @@ import {
 } from "../schemas/transaction.response.schema";
 
 const MAX_TRANSACTION_SPLITS = 50;
+const MAX_FETCH_ALL_RANGE_MS = 367 * 24 * 60 * 60 * 1000;
+
+const assertGuestFetchAllDateRange = (from?: string, to?: string) => {
+  if (!from || !to) {
+    throw new Error(
+      'pagination="all" requires both "from" and "to" date filters',
+    );
+  }
+
+  const fromDate = new Date(from);
+  const toDate = new Date(to);
+  if (
+    Number.isNaN(fromDate.getTime()) ||
+    Number.isNaN(toDate.getTime()) ||
+    fromDate > toDate
+  ) {
+    throw new Error('Invalid date range for pagination="all"');
+  }
+
+  if (toDate.getTime() - fromDate.getTime() > MAX_FETCH_ALL_RANGE_MS) {
+    throw new Error(
+      'Date range exceeds maximum allowed span for pagination="all"',
+    );
+  }
+};
 
 const toSatang = (amount: number): number => Math.round(Number(amount) * 100);
 
@@ -405,11 +430,12 @@ export const getTransactionsApi = async (
   signal?: AbortSignal,
 ) => {
   if (useGuestStore.getState().isGuest) {
+    const isFetchAll = query?.pagination === "all";
+    if (isFetchAll) assertGuestFetchAllDateRange(query?.from, query?.to);
+
     let all = await db.transactions.toArray();
 
-    if (!query?.isDeleted) {
-      all = all.filter((t) => !t.deletedAt);
-    }
+    if (!query?.isDeleted) all = all.filter((t) => !t.deletedAt);
 
     if (query?.assetId)
       all = all.filter(
@@ -495,11 +521,17 @@ export const getTransactionsApi = async (
       return (b.date || "").localeCompare(a.date || "");
     });
 
-    const page = query?.page || 1;
-    const limit = query?.limit || 20;
     const total = all.length;
-    const totalPages = Math.ceil(total / limit);
-    const paginatedData = all.slice((page - 1) * limit, page * limit);
+    const page = isFetchAll ? 1 : query?.page || 1;
+    const limit = isFetchAll ? total : query?.limit || 20;
+    const totalPages = isFetchAll
+      ? total > 0
+        ? 1
+        : 0
+      : Math.ceil(total / limit);
+    const paginatedData = isFetchAll
+      ? all
+      : all.slice((page - 1) * limit, page * limit);
 
     const [categories, assets] = await Promise.all([
       db.categories.toArray(),

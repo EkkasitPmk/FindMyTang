@@ -273,8 +273,14 @@ export class TransactionController {
   ): Promise<PaginatedTransactionResponseDto> {
     const { items, total, nextCursor, previousCursor } =
       await this.transactionService.findAll(user.id, query);
-    const limit = query.limit || 20;
-    const page = query.page || 1;
+    const isFetchAll = query.pagination === "all";
+    const limit = isFetchAll ? total : query.limit || 20;
+    const page = isFetchAll ? 1 : query.page || 1;
+    const totalPages = isFetchAll
+      ? total > 0
+        ? 1
+        : 0
+      : Math.ceil(total / limit);
 
     return {
       items: items.map(toResponse),
@@ -282,7 +288,7 @@ export class TransactionController {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit),
+        totalPages,
         nextCursor,
         previousCursor,
       },

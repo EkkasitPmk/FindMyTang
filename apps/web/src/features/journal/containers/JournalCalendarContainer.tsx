@@ -53,7 +53,7 @@ export default function JournalCalendarContainer() {
     {
       from: calStart.toISOString(),
       to: calEnd.toISOString(),
-      limit: 1000,
+      pagination: "all",
       sortType: "DATE_NEWEST",
     },
     { placeholderData: keepPreviousData },

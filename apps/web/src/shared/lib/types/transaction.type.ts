@@ -87,7 +87,7 @@ export type TransactionResponse = ZodTransactionResponse;
 export interface TransactionQuery {
   page?: number;
   limit?: number;
-  pagination?: "page" | "cursor";
+  pagination?: "page" | "cursor" | "all";
   cursor?: string;
   cursorDirection?: "next" | "previous";
   type?: string;

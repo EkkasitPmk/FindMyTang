@@ -1,7 +1,14 @@
 import { TrendingUp, TrendingDown, Minus, LucideIcon } from "lucide-react";
 import { MONTHS } from "@/shared/lib/configs/date.config";
-import { TransactionResponse } from "@/shared/lib/types/transaction.type";
-import { AssetFilterType, AssetMonthlySummary } from "../types/assets.type";
+import {
+  TransactionQuery,
+  TransactionResponse,
+} from "@/shared/lib/types/transaction.type";
+import {
+  AssetFilterType,
+  AssetMonthlySummary,
+  AssetSortType,
+} from "../types/assets.type";
 export type { AssetMonthlySummary };
 
 export function getTransactionDateRange(
@@ -26,6 +33,39 @@ export function getTransactionDateRange(
   return {
     from: new Date(year, monthIndex, 1).toISOString(),
     to: new Date(year, monthIndex, lastDay, 23, 59, 59).toISOString(),
+  };
+}
+
+export function buildAssetTransactionsQuery(params: {
+  assetId?: string;
+  isDeleted: boolean;
+  sortType: AssetSortType;
+  filterType: AssetFilterType;
+  isSearchMode: boolean;
+  debouncedSearchKeyword: string;
+  from?: string;
+  to?: string;
+}): TransactionQuery | undefined {
+  if (!params.assetId) return undefined;
+
+  const isMonthlyFetchAll =
+    !params.isSearchMode && Boolean(params.from && params.to);
+
+  return {
+    assetId: params.assetId,
+    isDeleted: params.isDeleted,
+    sortType: params.sortType,
+    type:
+      isMonthlyFetchAll || params.filterType === "ALL"
+        ? undefined
+        : params.filterType,
+    searchKeyword:
+      params.isSearchMode && params.debouncedSearchKeyword
+        ? params.debouncedSearchKeyword
+        : undefined,
+    from: params.from,
+    to: params.to,
+    ...(isMonthlyFetchAll ? { pagination: "all" as const } : { limit: 100 }),
   };
 }
 
