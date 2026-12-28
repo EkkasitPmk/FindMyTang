@@ -1,4 +1,12 @@
-import { Controller, Get, Query, Req, UseGuards, Param } from "@nestjs/common";
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Query,
+  Req,
+  UseGuards,
+  Param,
+} from "@nestjs/common";
 import {
   ApiTags,
   ApiOperation,
@@ -8,6 +16,7 @@ import {
 } from "@nestjs/swagger";
 import { AnalyticsService } from "../services/analytics.service";
 import {
+  type AnalyticsPeriod,
   CategoryBreakdownQueryDto,
   MonthlyTrendsQueryDto,
   CategoryTransactionsQueryDto,
@@ -21,6 +30,36 @@ import {
 import { JwtAuthGuard } from "../../auth/guards/jwt-auth.guard";
 import type { Request } from "express";
 
+function parsePeriodParam(period?: string): AnalyticsPeriod {
+  if (!period || period === "month") return "month";
+  if (period === "year") return "year";
+  throw new BadRequestException("Invalid period parameter");
+}
+
+function parseMonthParam(month?: string): number {
+  if (month === undefined) return new Date().getMonth() + 1;
+  if (!/^\d{1,2}$/.test(month)) {
+    throw new BadRequestException("Invalid month parameter");
+  }
+  const parsed = Number.parseInt(month, 10);
+  if (parsed < 1 || parsed > 12) {
+    throw new BadRequestException("Month must be between 1 and 12");
+  }
+  return parsed;
+}
+
+function parseYearParam(year?: string): number {
+  if (year === undefined) return new Date().getFullYear();
+  if (!/^\d{4}$/.test(year)) {
+    throw new BadRequestException("Invalid year parameter");
+  }
+  const parsed = Number.parseInt(year, 10);
+  if (parsed < 1900 || parsed > 2100) {
+    throw new BadRequestException("Year must be between 1900 and 2100");
+  }
+  return parsed;
+}
+
 @ApiTags("Analytics")
 @ApiBearerAuth()
 @Controller("analytics")
@@ -32,12 +71,16 @@ export class AnalyticsController {
   @ApiOperation({
     summary: "Get category breakdown report",
     description:
-      "Calculates financial breakdown by category for a given month and year (defaults to current month and year).",
+      "Calculates financial breakdown by category for a given month or full year (defaults to monthly report for current month and year).",
   })
   @ApiResponse({
     status: 200,
     description: "Category breakdown retrieved successfully.",
     type: CategoryBreakdownResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: "Invalid query parameters.",
   })
   @ApiResponse({
     status: 401,
@@ -48,18 +91,18 @@ export class AnalyticsController {
     @Query() query: CategoryBreakdownQueryDto,
   ): Promise<CategoryBreakdownResponseDto> {
     const userId = (req.user as { id: string }).id;
-    const m = query.month
-      ? Number.parseInt(query.month, 10)
-      : new Date().getMonth() + 1;
-    const y = query.year
-      ? Number.parseInt(query.year, 10)
-      : new Date().getFullYear();
+    const period = parsePeriodParam(query.period);
+    const m =
+      period === "year" && query.month === undefined
+        ? 1
+        : parseMonthParam(query.month);
+    const y = parseYearParam(query.year);
     const t = ["INCOME", "TRANSFER", "ADJUSTMENT"].includes(
       query.type as string,
     )
       ? (query.type as "INCOME" | "TRANSFER" | "ADJUSTMENT")
       : "EXPENSE";
-    return this.analyticsService.getCategoryBreakdown(userId, m, y, t);
+    return this.analyticsService.getCategoryBreakdown(userId, m, y, t, period);
   }
 
   @Get("trends")
@@ -74,6 +117,10 @@ export class AnalyticsController {
     type: MonthlyTrendsResponseDto,
   })
   @ApiResponse({
+    status: 400,
+    description: "Invalid year parameter.",
+  })
+  @ApiResponse({
     status: 401,
     description: "Unauthorized access.",
   })
@@ -82,9 +129,7 @@ export class AnalyticsController {
     @Query() query: MonthlyTrendsQueryDto,
   ): Promise<MonthlyTrendsResponseDto> {
     const userId = (req.user as { id: string }).id;
-    const y = query.year
-      ? Number.parseInt(query.year, 10)
-      : new Date().getFullYear();
+    const y = parseYearParam(query.year);
     return this.analyticsService.getMonthlyTrends(userId, y);
   }
 
@@ -114,7 +159,7 @@ export class AnalyticsController {
   @ApiOperation({
     summary: "Get category drill-down transactions",
     description:
-      "Fetches detailed transactions under a specific category for a given month with month-over-month comparison.",
+      "Fetches detailed transactions under a specific category for a given month (MoM) or full year (YoY).",
   })
   @ApiParam({
     name: "id",
@@ -125,6 +170,10 @@ export class AnalyticsController {
     status: 200,
     description: "Category drill-down details retrieved successfully.",
     type: CategoryTransactionsResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: "Invalid query parameters.",
   })
   @ApiResponse({
     status: 401,
@@ -140,17 +189,18 @@ export class AnalyticsController {
     @Query() query: CategoryTransactionsQueryDto,
   ): Promise<CategoryTransactionsResponseDto> {
     const userId = (req.user as { id: string }).id;
-    const m = query.month
-      ? Number.parseInt(query.month, 10)
-      : new Date().getMonth() + 1;
-    const y = query.year
-      ? Number.parseInt(query.year, 10)
-      : new Date().getFullYear();
+    const period = parsePeriodParam(query.period);
+    const m =
+      period === "year" && query.month === undefined
+        ? 1
+        : parseMonthParam(query.month);
+    const y = parseYearParam(query.year);
     return this.analyticsService.getCategoryTransactions(
       userId,
       categoryId,
       m,
       y,
+      period,
     );
   }
 }

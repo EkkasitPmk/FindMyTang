@@ -1,9 +1,23 @@
 import { ApiProperty } from "@nestjs/swagger";
-import { IsOptional, IsString } from "class-validator";
+import { IsIn, IsOptional, IsString } from "class-validator";
+
+export type AnalyticsPeriod = "month" | "year";
 
 export class CategoryBreakdownQueryDto {
   @ApiProperty({
-    description: "Month number (1-12). Defaults to current month if omitted.",
+    description:
+      'Aggregation period ("month" or "year"). Defaults to "month" if omitted.',
+    example: "year",
+    required: false,
+    enum: ["month", "year"],
+  })
+  @IsOptional()
+  @IsIn(["month", "year"])
+  period?: AnalyticsPeriod;
+
+  @ApiProperty({
+    description:
+      'Month number (1-12). Used when period is "month"; defaults to current month if omitted.',
     example: "6",
     required: false,
     type: String,
@@ -50,7 +64,19 @@ export class MonthlyTrendsQueryDto {
 
 export class CategoryTransactionsQueryDto {
   @ApiProperty({
-    description: "Month number (1-12). Defaults to current month if omitted.",
+    description:
+      'Aggregation period ("month" or "year"). Defaults to "month" if omitted.',
+    example: "year",
+    required: false,
+    enum: ["month", "year"],
+  })
+  @IsOptional()
+  @IsIn(["month", "year"])
+  period?: AnalyticsPeriod;
+
+  @ApiProperty({
+    description:
+      'Month number (1-12). Used when period is "month"; defaults to current month if omitted.',
     example: "6",
     required: false,
     type: String,
