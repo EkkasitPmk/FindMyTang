@@ -533,10 +533,15 @@ export const translations = {
     netFlow: "ยอดสุทธิ",
     noDataForThisYear: "ไม่มีข้อมูลสำหรับปีนี้",
     totalThisMonth: "ยอดรวมเดือนนี้",
+    totalThisYear: "ยอดรวมปีนี้",
+    thisYear: "ปีนี้",
+    lastYear: "ปีที่แล้ว",
     ofTotal: "ของทั้งหมด",
     fromLastMonth: "จากเดือนที่แล้ว",
+    fromLastYear: "จากปีที่แล้ว",
     lastMonth: "เดือนที่แล้ว",
     noTransactionsThisMonth: "ไม่มีรายการในเดือนนี้",
+    noTransactionsThisYear: "ไม่มีรายการในปีนี้",
     noNote: "ไม่มีบันทึก",
 
     // Recurring Feature
@@ -1193,10 +1198,15 @@ export const translations = {
     netFlow: "Net Flow",
     noDataForThisYear: "No data for this year",
     totalThisMonth: "Total This Month",
+    totalThisYear: "Total This Year",
+    thisYear: "This Year",
+    lastYear: "Last Year",
     ofTotal: "of total",
     fromLastMonth: "from last month",
+    fromLastYear: "from last year",
     lastMonth: "Last Month",
     noTransactionsThisMonth: "No transactions this month",
+    noTransactionsThisYear: "No transactions this year",
     noNote: "No note",
 
     // Recurring Feature

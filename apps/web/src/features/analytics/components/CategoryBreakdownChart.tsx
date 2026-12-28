@@ -7,23 +7,29 @@ import {
 import { CategoryBreakdownItem } from "../schemas/analytics.response.schema";
 import { formatCurrency } from "@/shared/lib/utils/currency.util";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
+import { formatPercentage } from "../helpers/analytics.helper";
 import { CategoryBreakdownChartLabel } from "./CategoryBreakdownChartLabel";
+import type { AnalyticsPeriod } from "../types/analytics.type";
 
 interface CategoryBreakdownChartProps {
   data: CategoryBreakdownItem[];
   totalAmount: number;
+  period?: AnalyticsPeriod;
 }
 
 export const CategoryBreakdownChart = ({
   data,
   totalAmount,
+  period = "month",
 }: CategoryBreakdownChartProps) => {
   const { t } = useTranslation();
 
   if (data.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-80 text-secondary-text">
-        {t("noTransactionsThisMonth")}
+        {period === "year"
+          ? t("noTransactionsThisYear")
+          : t("noTransactionsThisMonth")}
       </div>
     );
   }
@@ -54,6 +60,7 @@ export const CategoryBreakdownChart = ({
               paddingAngle={2}
               minAngle={10}
               dataKey="totalAmount"
+              nameKey="categoryName"
               stroke="none"
               labelLine={false}
               label={<CategoryBreakdownChartLabel />}
@@ -63,7 +70,36 @@ export const CategoryBreakdownChart = ({
             <ChartTooltip
               content={
                 <ChartTooltipContent
-                  formatter={(value) => formatCurrency(value as number)}
+                  hideLabel
+                  nameKey="categoryName"
+                  formatter={(value, name, item) => {
+                    const payload = item.payload as
+                      (CategoryBreakdownItem & { fill?: string }) | undefined;
+                    const dotColor = payload?.fill || item.color;
+                    return (
+                      <div className="flex w-full items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-xs"
+                            style={{ backgroundColor: dotColor }}
+                          />
+                          <span className="truncate font-medium text-primary-text">
+                            {payload?.categoryName || String(name)}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5 tabular-nums">
+                          <span className="font-semibold text-primary-text">
+                            {formatCurrency(value as number)}
+                          </span>
+                          {typeof payload?.percentage === "number" && (
+                            <span className="text-secondary-text">
+                              ({formatPercentage(payload.percentage)}%)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }}
                 />
               }
             />

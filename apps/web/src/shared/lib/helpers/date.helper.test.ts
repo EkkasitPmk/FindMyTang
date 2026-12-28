@@ -3,6 +3,8 @@ import {
   getDiffDays,
   formatDisplayDate,
   getCurrentPeriod,
+  isMonthSelectable,
+  resolveSelectableYears,
   updatePresetDate,
 } from "./date.helper";
 
@@ -191,6 +193,40 @@ describe("date.helper", () => {
       const newYearEve = new Date("2026-12-31T20:00:00Z");
       const period = getCurrentPeriod(newYearEve, "Asia/Bangkok");
       expect(period).toEqual({ month: 1, year: 2027 });
+    });
+  });
+
+  describe("resolveSelectableYears", () => {
+    it("falls back to the last 6 years when providedYears is empty", () => {
+      expect(resolveSelectableYears(2026, [], 2026)).toEqual([
+        2026, 2025, 2024, 2023, 2022, 2021,
+      ]);
+      expect(resolveSelectableYears(2026)).toEqual([
+        2026, 2025, 2024, 2023, 2022, 2021,
+      ]);
+    });
+
+    it("merges providedYears with selectedYear and maxYear, filters above maxYear, and sorts descending", () => {
+      expect(resolveSelectableYears(2024, [2027, 2025, 2023], 2026)).toEqual([
+        2026, 2025, 2024, 2023,
+      ]);
+    });
+  });
+
+  describe("isMonthSelectable", () => {
+    it("restricts strictly to monthsByYear when provided", () => {
+      const monthsByYear = { 2026: [1, 3, 12] };
+      expect(isMonthSelectable(3, 2026, monthsByYear)).toBe(true);
+      expect(isMonthSelectable(2, 2026, monthsByYear)).toBe(false);
+      expect(isMonthSelectable(1, 2025, monthsByYear)).toBe(false);
+    });
+
+    it("falls back to maxPeriod when monthsByYear is omitted and returns true when unconstrained", () => {
+      const maxPeriod = { month: 3, year: 2026 };
+      expect(isMonthSelectable(3, 2026, undefined, maxPeriod)).toBe(true);
+      expect(isMonthSelectable(4, 2026, undefined, maxPeriod)).toBe(false);
+      expect(isMonthSelectable(12, 2025, undefined, maxPeriod)).toBe(true);
+      expect(isMonthSelectable(12, 2028)).toBe(true);
     });
   });
 });

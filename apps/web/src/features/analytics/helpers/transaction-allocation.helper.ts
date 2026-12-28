@@ -1,11 +1,32 @@
 import type { LocalTransaction } from "@/shared/lib/storages/dexie.storage";
 import type {
+  AnalyticsPeriod,
   LocalCategoryAllocation,
   LocalMatchedCategorySummary,
 } from "../types/analytics.type";
 
 export const toSatang = (amount: number): number =>
   Math.round(Number(amount) * 100);
+
+export function getGuestPeriodBounds(
+  period: AnalyticsPeriod,
+  year: number,
+  month: number,
+): { start: string; endExclusive: string } {
+  if (period === "year") {
+    return {
+      start: `${year}-01-01`,
+      endExclusive: `${year + 1}-01-01`,
+    };
+  }
+  const paddedMonth = String(month).padStart(2, "0");
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  return {
+    start: `${year}-${paddedMonth}-01`,
+    endExclusive: `${nextYear}-${String(nextMonth).padStart(2, "0")}-01`,
+  };
+}
 
 export function resolveLocalTransactionAllocations(
   tx: LocalTransaction,

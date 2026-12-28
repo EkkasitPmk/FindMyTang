@@ -10,10 +10,12 @@ import {
   type LocalTransaction,
 } from "@/shared/lib/storages/dexie.storage";
 import {
+  getGuestPeriodBounds,
   resolveLocalAllocationCategoryKey,
   resolveLocalTransactionAllocations,
   toSatang,
 } from "../helpers/transaction-allocation.helper";
+import type { AnalyticsPeriod } from "../types/analytics.type";
 
 type BreakdownType = "INCOME" | "EXPENSE" | "TRANSFER" | "ADJUSTMENT";
 
@@ -74,19 +76,16 @@ const getGuestCategoryBreakdown = async (
   month: number,
   year: number,
   type: BreakdownType,
+  period: AnalyticsPeriod = "month",
 ): Promise<CategoryBreakdownResponse> => {
-  const startOfMonthStr = `${year}-${String(month).padStart(2, "0")}-01`;
-  const endOfMonth = new Date(year, month, 0);
-  const endOfMonthStr = `${year}-${String(month).padStart(2, "0")}-${String(endOfMonth.getDate()).padStart(2, "0")}T23:59:59`;
+  const { start, endExclusive } = getGuestPeriodBounds(period, year, month);
 
   const [transactions, categories] = await Promise.all([
     db.transactions
-      .filter(
-        (t) =>
-          !t.deletedAt && t.date >= startOfMonthStr && t.date <= endOfMonthStr,
-      )
+      .filter((t) => !t.deletedAt && t.date >= start && t.date < endExclusive)
       .toArray(),
-    db.categories.filter((c) => !c.deletedAt).toArray(),
+    // Include soft-deleted categories so historical entries keep their original label/icon.
+    db.categories.toArray(),
   ]);
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
 
@@ -146,16 +145,17 @@ export const getCategoryBreakdownApi = async (
   month: number,
   year: number,
   type: BreakdownType = "EXPENSE",
+  period: AnalyticsPeriod = "month",
 ): Promise<CategoryBreakdownResponse> => {
   if (useGuestStore.getState().isGuest) {
-    return getGuestCategoryBreakdown(month, year, type);
+    return getGuestCategoryBreakdown(month, year, type, period);
   }
 
+  const params =
+    period === "year" ? { period, year, type } : { month, year, type };
   const response = await http.get<CategoryBreakdownResponse>(
     "/analytics/categories",
-    {
-      params: { month, year, type },
-    },
+    { params },
   );
   return categoryBreakdownResponseSchema.parse(response.data);
 };

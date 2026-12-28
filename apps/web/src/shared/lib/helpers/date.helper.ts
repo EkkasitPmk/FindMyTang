@@ -129,3 +129,37 @@ export function getCurrentPeriod(
   );
   return { month, year };
 }
+
+export function resolveSelectableYears(
+  selectedYear: number,
+  providedYears?: number[],
+  maxYear?: number,
+): number[] {
+  const cap = maxYear ?? Math.max(new Date().getFullYear(), selectedYear);
+  const base =
+    providedYears && providedYears.length > 0
+      ? providedYears
+      : Array.from({ length: 6 }, (_, i) => cap - i);
+  const yearSet = new Set<number>([...base, cap, selectedYear]);
+  return Array.from(yearSet)
+    .filter((y) => (maxYear === undefined ? true : y <= maxYear))
+    .sort((a, b) => b - a);
+}
+
+export function isMonthSelectable(
+  monthNumber: number,
+  targetYear: number,
+  monthsByYear?: Record<number, number[]>,
+  maxPeriod?: { month: number; year: number },
+): boolean {
+  if (monthsByYear !== undefined) {
+    return (monthsByYear[targetYear] ?? []).includes(monthNumber);
+  }
+  if (maxPeriod !== undefined) {
+    return (
+      targetYear < maxPeriod.year ||
+      (targetYear === maxPeriod.year && monthNumber <= maxPeriod.month)
+    );
+  }
+  return true;
+}

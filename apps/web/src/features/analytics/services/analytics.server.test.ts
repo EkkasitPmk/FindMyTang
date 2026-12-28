@@ -104,4 +104,55 @@ describe("analytics.server", () => {
       }),
     );
   });
+
+  it("requests yearly category breakdown and yearly drilldown with period=year", async () => {
+    mockCookies.mockResolvedValue({
+      has: () => true,
+      toString: () => "access_token=token",
+    } as never);
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => categoryBreakdown,
+    } as Response);
+
+    await expect(
+      getCategoryBreakdownServer(12, 2026, "EXPENSE", "year"),
+    ).resolves.toEqual(categoryBreakdown);
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "/analytics/categories?period=year&year=2026&type=EXPENSE",
+      ),
+      expect.objectContaining({ cache: "no-store" }),
+    );
+
+    const drilldownPayload = {
+      category: {
+        id: "category-1",
+        name: "Food",
+        color: "#FF5733",
+        icon: null,
+      },
+      summary: {
+        currentMonth: 1200,
+        previousMonth: 1000,
+        percentageChange: 20,
+        percentageOfTotal: 50,
+      },
+      transactions: [],
+    };
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => drilldownPayload,
+    } as Response);
+
+    await expect(
+      getDrilldownServer("category-1", 12, 2026, "year"),
+    ).resolves.toEqual(drilldownPayload);
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "/analytics/categories/category-1/transactions?period=year&year=2026",
+      ),
+      expect.objectContaining({ cache: "no-store" }),
+    );
+  });
 });

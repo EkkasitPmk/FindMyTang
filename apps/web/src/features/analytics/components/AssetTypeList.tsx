@@ -5,6 +5,7 @@ import { getAssetIcon } from "@/shared/components/customs/AssetIcon";
 import { AssetType } from "@/shared/lib/types/asset.type";
 import { AssetIconWrapper } from "@/shared/components/customs/AssetIconWrapper";
 import { useTranslation } from "@/shared/lib/hooks/useTranslation.hook";
+import { formatPercentage } from "../helpers/analytics.helper";
 import { TranslationKey } from "@/shared/lib/configs/translations.config";
 import { Button } from "@/shared/components/animate-ui/components/buttons/button";
 import {
@@ -56,8 +57,8 @@ export const AssetTypeList = ({
                       {t(`assetType${group.assetType}` as TranslationKey) ||
                         group.assetType}
                     </p>
-                    <p className="text-[0.75rem] text-secondary-text">
-                      {group.percentage.toFixed(1)}%
+                    <p className="text-[0.75rem] text-secondary-text tabular-nums">
+                      {formatPercentage(group.percentage)}%
                     </p>
                   </div>
                 </div>

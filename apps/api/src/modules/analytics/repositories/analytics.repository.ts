@@ -1,6 +1,24 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { Prisma, TransactionType } from "@prisma/client";
+import type { AnalyticsPeriod } from "../dto/analytics-query.dto";
+
+function getPeriodDateRange(
+  period: AnalyticsPeriod,
+  year: number,
+  month: number,
+): { startDate: Date; endDate: Date } {
+  if (period === "year") {
+    return {
+      startDate: new Date(year, 0, 1),
+      endDate: new Date(year + 1, 0, 1),
+    };
+  }
+  return {
+    startDate: new Date(year, month - 1, 1),
+    endDate: new Date(year, month, 1),
+  };
+}
 
 @Injectable()
 export class AnalyticsRepository {
@@ -11,9 +29,9 @@ export class AnalyticsRepository {
     month: number,
     year: number,
     type?: "INCOME" | "EXPENSE" | "TRANSFER" | "ADJUSTMENT",
+    period: AnalyticsPeriod = "month",
   ) {
-    const startDate = new Date(year, month - 1, 1);
-    const endDate = new Date(year, month, 1);
+    const { startDate, endDate } = getPeriodDateRange(period, year, month);
 
     let typeFilter: TransactionType | { in: TransactionType[] } | undefined;
     if (type === "TRANSFER") {
@@ -88,9 +106,9 @@ export class AnalyticsRepository {
     categoryId: string,
     month: number,
     year: number,
+    period: AnalyticsPeriod = "month",
   ) {
-    const startDate = new Date(year, month - 1, 1);
-    const endDate = new Date(year, month, 1);
+    const { startDate, endDate } = getPeriodDateRange(period, year, month);
 
     let categoryFilter: Prisma.TransactionWhereInput = {
       OR: [{ categoryId }, { splits: { some: { categoryId } } }],
@@ -173,11 +191,11 @@ export class AnalyticsRepository {
       };
     }
 
+    // Include soft-deleted categories so historical transactions remain drillable without 404.
     return this.prisma.category.findFirst({
       where: {
         id: categoryId,
         userId,
-        deletedAt: null,
       },
     });
   }

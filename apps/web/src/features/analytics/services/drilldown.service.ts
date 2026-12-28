@@ -7,9 +7,13 @@ import {
 } from "../schemas/analytics.response.schema";
 import {
   extractLocalMatchedCategorySummary,
+  getGuestPeriodBounds,
   toSatang,
 } from "../helpers/transaction-allocation.helper";
-import type { LocalMatchedCategorySummary } from "../types/analytics.type";
+import type {
+  AnalyticsPeriod,
+  LocalMatchedCategorySummary,
+} from "../types/analytics.type";
 
 type DrilldownCategoryInfo =
   | LocalCategory
@@ -55,49 +59,40 @@ const resolveGuestDrilldownCategory = async (
   return db.categories.get(categoryId);
 };
 
-const getMonthBounds = (year: number, month: number) => {
-  const paddedMonth = String(month).padStart(2, "0");
-  const lastDay = String(new Date(year, month, 0).getDate()).padStart(2, "0");
-  return {
-    start: `${year}-${paddedMonth}-01`,
-    end: `${year}-${paddedMonth}-${lastDay}T23:59:59`,
-  };
-};
-
 const getGuestDrilldown = async (
   categoryId: string,
   month: number,
   year: number,
+  period: AnalyticsPeriod = "month",
 ): Promise<DrilldownResponse> => {
-  const currentRange = getMonthBounds(year, month);
-  const prevMonth = month === 1 ? 12 : month - 1;
-  const prevYear = month === 1 ? year - 1 : year;
-  const prevRange = getMonthBounds(prevYear, prevMonth);
+  const currentRange = getGuestPeriodBounds(period, year, month);
+  const prevMonth = period === "year" ? 1 : month === 1 ? 12 : month - 1;
+  const prevYear = period === "year" ? year - 1 : month === 1 ? year - 1 : year;
+  const prevRange = getGuestPeriodBounds(period, prevYear, prevMonth);
 
-  const [category, allCurrentMonthTxs, allPrevMonthTxs, assets] =
-    await Promise.all([
-      resolveGuestDrilldownCategory(categoryId),
-      db.transactions
-        .filter(
-          (t) =>
-            !t.deletedAt &&
-            t.date >= currentRange.start &&
-            t.date <= currentRange.end,
-        )
-        .toArray(),
-      db.transactions
-        .filter(
-          (t) =>
-            !t.deletedAt &&
-            t.date >= prevRange.start &&
-            t.date <= prevRange.end,
-        )
-        .toArray(),
-      db.assets.toArray(),
-    ]);
+  const [category, allCurrentTxs, allPrevTxs, assets] = await Promise.all([
+    resolveGuestDrilldownCategory(categoryId),
+    db.transactions
+      .filter(
+        (t) =>
+          !t.deletedAt &&
+          t.date >= currentRange.start &&
+          t.date < currentRange.endExclusive,
+      )
+      .toArray(),
+    db.transactions
+      .filter(
+        (t) =>
+          !t.deletedAt &&
+          t.date >= prevRange.start &&
+          t.date < prevRange.endExclusive,
+      )
+      .toArray(),
+    db.assets.toArray(),
+  ]);
 
   const assetMap = new Map(assets.map((a) => [a.id, a]));
-  const currentEntries = allCurrentMonthTxs
+  const currentEntries = allCurrentTxs
     .map((tx) => ({
       tx,
       matched: extractLocalMatchedCategorySummary(tx, categoryId),
@@ -106,7 +101,7 @@ const getGuestDrilldown = async (
       (
         entry,
       ): entry is {
-        tx: (typeof allCurrentMonthTxs)[number];
+        tx: (typeof allCurrentTxs)[number];
         matched: LocalMatchedCategorySummary;
       } => entry.matched !== null,
     );
@@ -117,17 +112,24 @@ const getGuestDrilldown = async (
       0,
     ) / 100;
   const prevTotal =
-    allPrevMonthTxs.reduce((sum, t) => {
+    allPrevTxs.reduce((sum, t) => {
       const matched = extractLocalMatchedCategorySummary(t, categoryId);
       return matched ? sum + toSatang(matched.amount) : sum;
     }, 0) / 100;
 
   const type = category?.type || "EXPENSE";
   const totalAllType =
-    allCurrentMonthTxs.reduce(
+    allCurrentTxs.reduce(
       (sum, t) => (t.type === type ? sum + toSatang(t.amount) : sum),
       0,
     ) / 100;
+
+  let percentageChange = 0;
+  if (prevTotal > 0) {
+    percentageChange = ((currentTotal - prevTotal) / prevTotal) * 100;
+  } else if (currentTotal > 0) {
+    percentageChange = 100;
+  }
 
   const formattedTxs = currentEntries
     .map(({ tx: t, matched }) => {
@@ -168,8 +170,7 @@ const getGuestDrilldown = async (
     summary: {
       currentMonth: currentTotal,
       previousMonth: prevTotal,
-      percentageChange:
-        prevTotal > 0 ? ((currentTotal - prevTotal) / prevTotal) * 100 : 0,
+      percentageChange,
       percentageOfTotal:
         totalAllType > 0 ? (currentTotal / totalAllType) * 100 : 0,
     },
@@ -181,16 +182,16 @@ export const getDrilldownApi = async (
   categoryId: string,
   month: number,
   year: number,
+  period: AnalyticsPeriod = "month",
 ): Promise<DrilldownResponse> => {
   if (useGuestStore.getState().isGuest) {
-    return getGuestDrilldown(categoryId, month, year);
+    return getGuestDrilldown(categoryId, month, year, period);
   }
 
+  const params = period === "year" ? { period, year } : { month, year };
   const response = await http.get<DrilldownResponse>(
     `/analytics/categories/${categoryId}/transactions`,
-    {
-      params: { month, year },
-    },
+    { params },
   );
   return drilldownResponseSchema.parse(response.data);
 };

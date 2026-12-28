@@ -111,7 +111,10 @@ export function TransactionList({
 
   return (
     <section
-      className={cn("space-y-2 pb-20", (isSearchMode || hasNextPage) && "pb-0")}
+      className={cn(
+        "space-y-2 pb-20",
+        (hasNextPage || (page === "asset" && isSearchMode)) && "pb-0",
+      )}
     >
       {groupedTransactions.map((group) => (
         <div

@@ -1,5 +1,23 @@
+import { Suspense } from "react";
+import DrilldownPageSkeleton from "@/features/analytics/components/DrilldownPageSkeleton";
 import DrilldownRouteContainer from "@/features/analytics/containers/DrilldownRouteContainer";
+import type { AnalyticsPeriod } from "@/features/analytics/types/analytics.type";
 import { getCurrentPeriod } from "@/shared/lib/helpers/date.helper";
+
+function firstParam(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function parseIntInRange(
+  raw: string | undefined,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (!raw || !/^\d+$/.test(raw)) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return parsed >= min && parsed <= max ? parsed : fallback;
+}
 
 export default async function CategoryDrilldownPage({
   params,
@@ -12,13 +30,29 @@ export default async function CategoryDrilldownPage({
   const resolvedSearchParams = await searchParams;
   const currentPeriod = getCurrentPeriod();
 
-  const month = resolvedSearchParams?.month
-    ? Number(resolvedSearchParams.month)
-    : currentPeriod.month;
+  const period: AnalyticsPeriod =
+    firstParam(resolvedSearchParams?.period) === "year" ? "year" : "month";
+  const month = parseIntInRange(
+    firstParam(resolvedSearchParams?.month),
+    1,
+    12,
+    currentPeriod.month,
+  );
+  const year = parseIntInRange(
+    firstParam(resolvedSearchParams?.year),
+    1900,
+    2100,
+    currentPeriod.year,
+  );
 
-  const year = resolvedSearchParams?.year
-    ? Number(resolvedSearchParams.year)
-    : currentPeriod.year;
-
-  return <DrilldownRouteContainer categoryId={id} month={month} year={year} />;
+  return (
+    <Suspense fallback={<DrilldownPageSkeleton period={period} />}>
+      <DrilldownRouteContainer
+        categoryId={id}
+        month={month}
+        year={year}
+        period={period}
+      />
+    </Suspense>
+  );
 }
