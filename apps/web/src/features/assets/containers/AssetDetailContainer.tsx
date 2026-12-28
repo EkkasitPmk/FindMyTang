@@ -9,8 +9,12 @@ import {
   useInfiniteTransactionsQuery,
   useAvailableDatesQuery,
 } from "../../transactions/hooks/transaction.hook";
-import { groupTransactionsByDate } from "../helpers/asset-transactions.helper";
 import {
+  applyTypeFilter,
+  groupTransactionsByDate,
+} from "../helpers/asset-transactions.helper";
+import {
+  buildAssetTransactionsQuery,
   calculateAssetMonthlySummary,
   getAvailableMonths,
   getEffectiveMonth,
@@ -148,6 +152,32 @@ export default function AssetDetailContainer({
     availableDatesData !== undefined,
   );
 
+  const isMonthlyFetchAll = !isSearchMode && Boolean(from && to);
+
+  const transactionsQuery = useMemo(
+    () =>
+      buildAssetTransactionsQuery({
+        assetId: asset?.id,
+        isDeleted: viewOption === "showDeletedItems",
+        sortType,
+        filterType,
+        isSearchMode,
+        debouncedSearchKeyword,
+        from,
+        to,
+      }),
+    [
+      asset?.id,
+      viewOption,
+      sortType,
+      filterType,
+      isSearchMode,
+      debouncedSearchKeyword,
+      from,
+      to,
+    ],
+  );
+
   const {
     data: transactionsData,
     isPending: isTransactionsPending,
@@ -155,26 +185,9 @@ export default function AssetDetailContainer({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-  } = useInfiniteTransactionsQuery(
-    asset
-      ? {
-          assetId: asset.id,
-          isDeleted: viewOption === "showDeletedItems",
-          sortType,
-          type: filterType === "ALL" ? undefined : filterType,
-          searchKeyword:
-            isSearchMode && debouncedSearchKeyword
-              ? debouncedSearchKeyword
-              : undefined,
-          from,
-          to,
-          limit: 100,
-        }
-      : undefined,
-    {
-      enabled: canFetchTransactions,
-    },
-  );
+  } = useInfiniteTransactionsQuery(transactionsQuery, {
+    enabled: canFetchTransactions,
+  });
   const isLoadingTransactions = shouldShowTransactionsLoading(
     isSearchMode,
     isAvailableDatesPending,
@@ -195,9 +208,15 @@ export default function AssetDetailContainer({
       });
   }, [transactionsData]);
 
+  const visibleItems = useMemo(
+    () =>
+      isMonthlyFetchAll ? applyTypeFilter(allItems, filterType) : allItems,
+    [allItems, filterType, isMonthlyFetchAll],
+  );
+
   const groupedTransactions = useMemo(() => {
-    return groupTransactionsByDate(allItems);
-  }, [allItems]);
+    return groupTransactionsByDate(visibleItems);
+  }, [visibleItems]);
 
   const summary = useMemo(
     () => calculateAssetMonthlySummary(allItems),

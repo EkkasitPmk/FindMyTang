@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildAssetTransactionsQuery,
   calculateAssetMonthlySummary,
   getAvailableMonths,
   getEffectiveMonth,
@@ -288,6 +289,139 @@ describe("asset-detail.helper", () => {
       const meta = getNetFlowMeta(0, "en-US");
       expect(meta.colorClass).toBe("text-secondary-text");
       expect(meta.formatted).toBe("฿ 0.00");
+    });
+  });
+
+  describe("buildAssetTransactionsQuery", () => {
+    it("returns undefined when assetId is missing", () => {
+      expect(
+        buildAssetTransactionsQuery({
+          assetId: undefined,
+          isDeleted: false,
+          sortType: "DATE_NEWEST",
+          filterType: "ALL",
+          isSearchMode: false,
+          debouncedSearchKeyword: "",
+          from: "2026-04-01T00:00:00.000Z",
+          to: "2026-04-30T23:59:59.000Z",
+        }),
+      ).toBeUndefined();
+    });
+
+    it('uses pagination="all" and omits type/limit in monthly mode for both active and deleted views', () => {
+      const activeQuery = buildAssetTransactionsQuery({
+        assetId: "asset-1",
+        isDeleted: false,
+        sortType: "AMOUNT_HIGHEST",
+        filterType: "EXPENSE",
+        isSearchMode: false,
+        debouncedSearchKeyword: "ignored",
+        from: "2026-04-01T00:00:00.000Z",
+        to: "2026-04-30T23:59:59.000Z",
+      });
+
+      expect(activeQuery).toEqual({
+        assetId: "asset-1",
+        isDeleted: false,
+        sortType: "AMOUNT_HIGHEST",
+        type: undefined,
+        searchKeyword: undefined,
+        from: "2026-04-01T00:00:00.000Z",
+        to: "2026-04-30T23:59:59.000Z",
+        pagination: "all",
+      });
+
+      const deletedQuery = buildAssetTransactionsQuery({
+        assetId: "asset-1",
+        isDeleted: true,
+        sortType: "DATE_NEWEST",
+        filterType: "ALL",
+        isSearchMode: false,
+        debouncedSearchKeyword: "",
+        from: "2026-04-01T00:00:00.000Z",
+        to: "2026-04-30T23:59:59.000Z",
+      });
+
+      expect(deletedQuery).toEqual({
+        assetId: "asset-1",
+        isDeleted: true,
+        sortType: "DATE_NEWEST",
+        type: undefined,
+        searchKeyword: undefined,
+        from: "2026-04-01T00:00:00.000Z",
+        to: "2026-04-30T23:59:59.000Z",
+        pagination: "all",
+      });
+    });
+
+    it("keeps limit=100 and server-side type filter in search mode", () => {
+      expect(
+        buildAssetTransactionsQuery({
+          assetId: "asset-1",
+          isDeleted: false,
+          sortType: "DATE_NEWEST",
+          filterType: "EXPENSE",
+          isSearchMode: true,
+          debouncedSearchKeyword: "coffee",
+          from: undefined,
+          to: undefined,
+        }),
+      ).toEqual({
+        assetId: "asset-1",
+        isDeleted: false,
+        sortType: "DATE_NEWEST",
+        type: "EXPENSE",
+        searchKeyword: "coffee",
+        from: undefined,
+        to: undefined,
+        limit: 100,
+      });
+
+      expect(
+        buildAssetTransactionsQuery({
+          assetId: "asset-1",
+          isDeleted: false,
+          sortType: "DATE_OLDEST",
+          filterType: "ALL",
+          isSearchMode: true,
+          debouncedSearchKeyword: "",
+          from: undefined,
+          to: undefined,
+        }),
+      ).toEqual({
+        assetId: "asset-1",
+        isDeleted: false,
+        sortType: "DATE_OLDEST",
+        type: undefined,
+        searchKeyword: undefined,
+        from: undefined,
+        to: undefined,
+        limit: 100,
+      });
+    });
+
+    it("falls back to limit=100 when date range is missing outside search mode", () => {
+      expect(
+        buildAssetTransactionsQuery({
+          assetId: "asset-1",
+          isDeleted: false,
+          sortType: "DATE_NEWEST",
+          filterType: "INCOME",
+          isSearchMode: false,
+          debouncedSearchKeyword: "",
+          from: undefined,
+          to: undefined,
+        }),
+      ).toEqual({
+        assetId: "asset-1",
+        isDeleted: false,
+        sortType: "DATE_NEWEST",
+        type: "INCOME",
+        searchKeyword: undefined,
+        from: undefined,
+        to: undefined,
+        limit: 100,
+      });
     });
   });
 });
